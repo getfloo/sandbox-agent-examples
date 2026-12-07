@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "workload": "cpu-sort-v1",
+  "provider": "local",
+  "seed": 5293,
+  "episodes": 1000,
+  "attempts": 1001,
+  "valid_grades": 1000,
+  "reward_one": 900,
+  "reward_zero": 100,
+  "grades_sha256": "e706df6f995c11743e6f65a9f9f6612d44982638eb3bfbe7c3dedd9930a2f410",
+  "wall_seconds": null,
+  "billed_seconds": null,
+  "settled_cost_usd": null,
+  "cost_per_valid_grade_usd": null
+}

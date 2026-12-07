@@ -13,3 +13,7 @@ Python 3 and Git are required. The local run takes about one minute, needs no cr
 [Protocol and fixture](benchmarks/intermittent-edit/) · [Raw local events](benchmarks/intermittent-edit/artifacts/local/events.jsonl) · [Artifact contract](benchmarks/intermittent-edit/artifacts/README.md)
 
 **Status:** The artifact here proves the local fixture works. There are no hosted results or measured cost savings in this release. It does not reproduce the 65% figure in the launch article.
+
+## Resumable CPU rollouts
+
+[Run and verify the local CPU rollout example](benchmarks/cpu-rollouts/). Interrupt a batch after a worker returns, resume from SQLite, and verify that each episode contributes one grade. The example includes expected zeros, rejects invalid outputs and uses only the Python standard library.
