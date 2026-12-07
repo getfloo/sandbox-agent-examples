@@ -1,0 +1,6 @@
+--- a/shipping.py
++++ b/shipping.py
+@@ -1,2 +1,2 @@
+ def shipping_cents(subtotal):
+-    return 0 if subtotal > 5000 else 599
++    return 0 if subtotal >= 5000 else 599

@@ -1,0 +1,10 @@
+{"step": "start", "elapsed_s": 0.0001, "utc": "2026-12-07T03:39:33.445474+00:00"}
+{"step": "original", "elapsed_s": 0.0309, "utc": "2026-12-07T03:39:33.476303+00:00", "exit_code": 1, "last_line": "AssertionError: (5000, 0, 599)"}
+{"step": "first candidate", "elapsed_s": 0.0568, "utc": "2026-12-07T03:39:33.502195+00:00", "exit_code": 1, "last_line": "AssertionError: (4999, 599, 0)"}
+{"step": "gap starts", "elapsed_s": 0.0569, "utc": "2026-12-07T03:39:33.502269+00:00", "target_seconds": 60}
+{"step": "file-only work starts", "elapsed_s": 40.0577, "utc": "2026-12-07T03:40:13.503790+00:00"}
+{"step": "file-only work ends", "elapsed_s": 40.0649, "utc": "2026-12-07T03:40:13.510775+00:00"}
+{"step": "retry starts", "elapsed_s": 60.0583, "utc": "2026-12-07T03:40:33.504485+00:00", "actual_gap_s": 60.0009}
+{"step": "retry", "elapsed_s": 60.0959, "utc": "2026-12-07T03:40:33.542020+00:00", "exit_code": 0, "last_line": "3 cases passed"}
+{"step": "artifact verified", "elapsed_s": 60.0963, "utc": "2026-12-07T03:40:33.542394+00:00", "sha256": "3dcd0003b568c164aa9cd4aa5d031142a25937c0c684e64da13e25ee0734e1dd"}
+{"step": "clean independent reapplication", "status": "pass", "output": "3 cases passed", "diff": "--- a/shipping.py\n+++ b/shipping.py\n@@ -1,2 +1,2 @@\n def shipping_cents(subtotal):\n-    return 0 if subtotal > 5000 else 599\n+    return 0 if subtotal >= 5000 else 599\n"}

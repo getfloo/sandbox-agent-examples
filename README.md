@@ -1,0 +1,15 @@
+# floo sandbox examples and benchmarks
+
+Runnable examples, fixed inputs, and the artifacts behind sandbox comparisons.
+
+## Intermittent coding workload
+
+```sh
+python3 benchmarks/intermittent-edit/replay.py
+```
+
+Python 3 and Git are required. The local run takes about one minute, needs no credentials, and emits JSON lines. It reproduces a failing test, rejects a wrong patch, edits the saved workspace after an idle interval, and verifies the final patch again in a clean directory.
+
+[Protocol and fixture](benchmarks/intermittent-edit/) · [Raw local events](benchmarks/intermittent-edit/artifacts/local/events.jsonl) · [Artifact contract](benchmarks/intermittent-edit/artifacts/README.md)
+
+**Status:** The artifact here proves the local fixture works. There are no hosted results or measured cost savings in this release. It does not reproduce the 65% figure in the launch article.
