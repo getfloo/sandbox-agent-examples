@@ -1,0 +1,76 @@
+# Resume a batch of CPU rollouts
+
+Grade 1,000 small sorting episodes, interrupt the driver between execution and recording a grade, and finish from the same SQLite checkpoint. A valid zero reward counts as a completed evaluation. A second delivery of a committed result adds no grade.
+
+## Clone and run
+
+Use Git and Python 3.10 or later. From a directory where you want a fresh checkout:
+
+```sh
+git clone https://github.com/getfloo/sandbox-agent-examples.git
+cd sandbox-agent-examples
+```
+
+Run the following blocks from that checkout in the same shell. Each new temporary directory starts an independent experiment.
+
+```sh
+out=$(mktemp -d)
+runner=benchmarks/cpu-rollouts/rollout.py
+python3 "$runner" run "$out/fresh.db"
+python3 "$runner" verify "$out/fresh.db" > "$out/fresh.json"
+```
+
+Interrupt a second batch at episode 7. Exit 75 means that the worker returned and the driver stopped before committing its grade. Resume without the interrupt flag.
+
+```sh
+status=0
+python3 "$runner" run "$out/resumed.db" --interrupt-at 7 || status=$?
+test "$status" -eq 75
+python3 "$runner" run "$out/resumed.db"
+python3 "$runner" verify "$out/resumed.db" > "$out/resumed.json"
+```
+
+Compare logical outcomes and attempts:
+
+```sh
+python3 - "$out" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+directory = Path(sys.argv[1])
+fresh, resumed = [json.loads((directory / name).read_text()) for name in ("fresh.json", "resumed.json")]
+assert fresh["attempts"] == 1000 and resumed["attempts"] == 1001
+assert {**fresh, "attempts": 1001} == resumed
+assert (resumed["valid_grades"], resumed["reward_one"], resumed["reward_zero"]) == (1000, 900, 100)
+print("PASS: 1000 grades, 900 ones, 100 zeros; same grades after one retry")
+PY
+```
+
+[Example resumed summary](sample-resumed.json). Running the completed checkpoint again starts zero additional attempts. For a quicker check, use `--episodes 10` on both `run` and `verify` with a new checkpoint. The full-size assertions above use 1,000.
+
+## What is graded?
+
+Each episode uses its ID and the fixed seed 5293 to shuffle one of two integer lists. The worker returns an ordering. The driver checks the ID, type and multiplicity of the integers, and scores against a fixed ascending answer held outside the worker process. Episode 7 of every ten deliberately sorts backwards and must score zero. Dropping a duplicate, returning the wrong ID, or getting the wrong reward for the fixed policy invalidates the result.
+
+One trusted worker process runs at a time in a fresh temporary directory and leaves a marker with its episode ID. The driver records an attempt before launching it. A unique database key and a transaction commit at most one grade per episode. After a restart it audits the checkpoint, skips committed IDs and retries missing ones. The verifier opens the database read-only, regrades the stored outputs, and fails on an incomplete batch. Directory checks cover this local fixture. A hosted evaluator for untrusted policies needs its own execution boundary.
+
+## Check the failure cases
+
+```sh
+python3 -m unittest discover -s benchmarks/cpu-rollouts -v
+```
+
+The tests interrupt and resume a batch, replay a completed batch, deliver a duplicate, reject invalid results before commit, reject a corrupted stored reward, and require a clean worker directory.
+
+## Result format for a matched run
+
+Use the same versioned logical fields on every provider. `attempts` counts recorded dispatches, including interrupted attempts. `valid_grades` counts distinct correctly evaluated IDs including expected zeros. `grades_sha256` hashes the ordered IDs, canonical output JSON and rewards; it excludes timings, attempt counts and provider identity.
+
+The local summary sets `provider` to `local`. End-to-end `wall_seconds`, `billed_seconds`, `settled_cost_usd` and `cost_per_valid_grade_usd` are null. Stderr reports elapsed time for each individual invocation. A future hosted driver must measure the complete trial, record lifecycle and resource settings, and obtain settled charges for every attempt before dividing by valid grades. Keep missing measurements null. This example runs no hosted sandbox, training or inference. [AgentEnv quickstart](https://getfloo.com/docs/guides/agentenv)
+
+## Agent prompt
+
+> Run the fresh and interrupted examples locally. Report the valid grade counts, the two attempt counts, and whether the grade digests match. Run the regression tests and identify the check that rejects a missing duplicate integer. Leave provider billing fields null.
+
+The repository’s [MIT license](../../LICENSE) covers this example.
