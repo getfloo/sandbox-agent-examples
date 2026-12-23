@@ -25,3 +25,7 @@ Python 3 and Git are required. The local run takes about one minute, needs no cr
 ## Burst capacity and cost per successful job
 
 [Model a burst of 100 jobs](benchmarks/burst-queue/). Set aside worker capacity, charge for failed attempts and check when the last job finishes versus when the final VM detaches. The calculator uses synthetic durations and Floo credit rates.
+
+## Durable coding experiments
+
+[Recover a patch decision](benchmarks/selection-journal/) after the coordinator stops. Two candidates target one base revision. Only one wins, even when both improve the validation score.
