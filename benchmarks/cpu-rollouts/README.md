@@ -74,3 +74,29 @@ The local summary sets `provider` to `local`. End-to-end `wall_seconds`, `billed
 > Run the fresh and interrupted examples locally. Report the valid grade counts, the two attempt counts, and whether the grade digests match. Run the regression tests and identify the check that rejects a missing duplicate integer. Leave provider billing fields null.
 
 The repository’s [MIT license](../../LICENSE) covers this example.
+
+## What if the driver stops after saving a zero?
+
+Run this ten-episode check from the checkout root. Episode 7 is the eighth episode. It earns zero. Exit 75 happens after the transaction commits, before the driver moves on.
+
+```sh
+python3 - <<'PY'
+import json
+from pathlib import Path
+from subprocess import run
+from sys import executable
+from tempfile import TemporaryDirectory
+
+with TemporaryDirectory() as tmp:
+    cmd = [executable, 'benchmarks/cpu-rollouts/rollout.py', 'run']
+    path = str(Path(tmp) / 'saved.db')
+    batch = [path, '--episodes', '10']
+    stop = run(cmd + batch + ['--interrupt-after-commit', '7'])
+    assert stop.returncode == 75
+    result = json.loads(run(cmd + batch, check=True, capture_output=True).stdout)
+    assert (result['attempts'], result['valid_grades'], result['reward_zero']) == (10, 10, 1)
+    print('PASS: 10 attempts, 10 grades, saved zero counted once')
+PY
+```
+
+With `--interrupt-at 7` the same ten grades need eleven attempts. With `--interrupt-after-commit 7` the driver skips the saved zero and starts at episode 8. This single-driver replay checks restart accounting. Concurrent coordinators need their own claim and fencing protocol.
