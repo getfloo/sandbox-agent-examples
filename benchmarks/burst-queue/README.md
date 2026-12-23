@@ -1,0 +1,38 @@
+# What will 100 short agent jobs cost if some fail?
+
+Budget one small Floo VM per test attempt. Reserve capacity for other attached machines, including any Lite workers that call a remote model. The app queues excess work. The model provider runs inference.
+
+## Run offline
+
+Use Git and Python 3.10 or later. These commands simulate a queue in memory. They start no VMs.
+
+```sh
+git clone https://github.com/getfloo/sandbox-agent-examples.git
+cd sandbox-agent-examples
+python3 benchmarks/burst-queue/plan.py
+python3 benchmarks/burst-queue/plan.py --reserved 16 --warm 5 --fail-first 1
+python3 benchmarks/burst-queue/plan.py --fail-first 20 --no-retry
+python3 benchmarks/burst-queue/plan.py --jobs 1000 --seconds 120 --limit 1 --warm 5 --fail-first 20
+python3 -m unittest discover -s benchmarks/burst-queue
+```
+
+| Scenario | Attempts | Successes | Last result | Last slot released | Test VM credits | Credits per success |
+|---|---:|---:|---:|---:|---:|---:|
+| 64 slots, five minutes each | 100 | 100 | 600 s | 600 s | 0.4375 | 0.004375 |
+| 48 free, 5 s warm, one retry | 101 | 100 | 910 s | 915 s | 0.444505208 | 0.004445052083 |
+| 20 fail, no retries | 100 | 80 | 600 s | 600 s | 0.4375 | 0.00546875 |
+| 1 slot, two minutes each, 5 s warm, 20 retries | 1,020 | 1,000 | 127,495 s | 127,500 s | 1.8115625 | 0.0018115625 |
+
+If the 100 jobs must all finish within five minutes, 64 slots cannot meet that deadline. Check [Floo plan limits](https://getfloo.com/docs/guides/sandbox-limits) and available capacity before choosing a batch size. Even a limit of 100 does not guarantee immediate starts.
+
+## Change the assumptions
+
+The queue starts full. Each attempt uses 512 MiB and one slot until release. Set `--limit` to the org vCPU limit and `--reserved` to other attached vCPUs. Both stay fixed for this simulation. Failed attempts run their full duration. A retry goes to the back of the queue after its predecessor releases the slot. Every retry succeeds in this fixture. If nothing succeeds, the unit cost is null.
+
+The [Floo pricing schedule](https://getfloo.com/pricing#pricing-schedule) uses credits per hour. For every attempt, multiply active seconds by `0.045 × max(0.25, cpu) + 0.015 × 0.5`. Add warm seconds times `0.045 × 0.25 + 0.015 × 0.5`. Divide by 3,600. The default is one full vCPU during the command. Try `--cpu 0.25` for the floor.
+
+Include startup in the active duration if you have measured it. The defaults assume zero startup and no warm tail. Add worker charges, storage, model calls and monthly plan costs separately. Compare against settled usage before using the estimates in a quote. This example measures no provider latency or cost.
+
+## Agent prompt
+
+> Run the four scenarios. Hold the workload fixed and change the reserved vCPUs from 0 to 16. Show the queue delay, test VM credits and failed attempts separately. Use no credentials.
