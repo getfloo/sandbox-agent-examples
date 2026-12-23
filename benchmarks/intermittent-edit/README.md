@@ -34,3 +34,22 @@ The only enabled command is local. For a separately authorized hosted comparison
 5. Compute cost per correct repair as **all attributable charges for all attempted trials divided by the number producing a verified diff**. Include failed attempts, billed warm/pause time, storage, preparation allocated over the declared reuse count and any paid driver compute. Show total spend, attempts, successes, allocation, currency, and both cold and reused-template results. Zero successes yields no finite cost per success. Report confidence limits qualitatively for small samples. Do not extrapolate the one-minute gap to an hour by multiplying; rerun with a predeclared representative arrival schedule before making that claim.
 
 Ordinary files are the state under test. A loaded Python variable, a running development server, and an open network connection have different lifetimes. A buyer requiring live process memory needs a separate persistence test and billing baseline. Local wall time is a fixture check, not evidence about either provider's latency or price.
+
+## Can I resume a saved patch on the latest branch?
+
+A clean `git apply --check` proves the patch fits the text. Another commit can change dependencies without touching those lines. Keep the base commit, lockfile, trusted test inputs and approved patch digest outside the worker.
+
+Use Git and Python 3.10 or later. From a fresh checkout root, run:
+
+```sh
+python3 benchmarks/intermittent-edit/patch_guard.py
+python3 -m unittest discover -s benchmarks/intermittent-edit -p test_guard.py -v
+```
+
+Expect `PASS: cleanly applicable patch rejected on new HEAD, 3 cases passed at saved base`.
+
+The [fixture](patch_guard.py) creates a disposable Git repository and two local clones. Its second commit changes only a synthetic lockfile. The approved patch still applies to both commits. The recovery check rejects the newer commit and runs the three shipping cases at the original one. [Tests](test_guard.py) also change the inputs, add an untracked file and substitute a different patch. Each mismatch stops the check before writing.
+
+For parallel coding jobs, restore each attempt into a fresh checkout. If you need the latest branch, rebase and test it as a new attempt with a new record. Only the checked-in synthetic patch runs here. This is a consistency check for trusted inputs, not a security boundary for third-party code.
+
+> Agent prompt: run this example locally and explain why Git would accept the patch at both commits. Show which mismatches require a fresh review.
