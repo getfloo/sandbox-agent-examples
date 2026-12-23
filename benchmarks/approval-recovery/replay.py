@@ -27,9 +27,20 @@ def require(actor, owner, action):
         raise PermissionError(action)
 
 
+def permission(db, actor, job, enabled):
+    """Trusted fixture setup. Keep this operation outside the agent's tools."""
+    with db:
+        if enabled:
+            db.execute("INSERT OR IGNORE INTO access VALUES(?,?,?)", (actor, *job))
+        else:
+            db.execute("DELETE FROM access WHERE actor=? AND owner=? AND job=?", (actor, *job))
+
+
 def prepare(db, actor, job, report):
     require(actor, job[0], 'prepare')
     with db:
+        db.execute("""CREATE TABLE IF NOT EXISTS access (
+            actor TEXT, owner TEXT, job TEXT, PRIMARY KEY(actor,owner,job))""")
         db.execute("""CREATE TABLE IF NOT EXISTS reports (
             owner TEXT, job TEXT, revision INTEGER, payload TEXT,
             approved TEXT, done INTEGER, PRIMARY KEY(owner,job))""")
@@ -59,6 +70,10 @@ def deliver(db, target, actor, job, revision, interrupt=False):
     require(actor, job[0], 'deliver')
     with db:
         db.execute('BEGIN IMMEDIATE')
+        allowed = db.execute("SELECT 1 FROM access WHERE actor=? AND owner=? AND job=?",
+                             (actor, *job)).fetchone()
+        if not allowed:
+            raise PermissionError('dispatch grant required')
         row = db.execute("""SELECT approved,done FROM reports
             WHERE owner=? AND job=? AND revision=?""", (*job, revision)).fetchone()
         if row is None or not row[0]:
@@ -91,6 +106,7 @@ def replay():
             raise AssertionError('unexpected exceptions')
         with sqlite3.connect(root / 'app.db') as db:
             prepare(db, 'analyst', JOB, report)
+            permission(db, 'dispatcher', JOB, True)
             approve(db, 'reviewer', JOB, 1, digest(report))
         db.close()
         for mode, code in [('interrupt', 75), ('retry', 0), ('done', 0)]:
