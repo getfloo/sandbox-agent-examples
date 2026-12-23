@@ -36,3 +36,27 @@ Include startup in the active duration if you have measured it. The defaults ass
 ## Agent prompt
 
 > Run the four scenarios. Hold the workload fixed and change the reserved vCPUs from 0 to 16. Show the queue delay, test VM credits and failed attempts separately. Use no credentials.
+
+## Is a shorter warm window cheaper between tests?
+
+Run these commands from the checkout root. Compare two full-CPU tests of 30 seconds each with a 60-second gap. A small VM uses 0.0525 credits per full-CPU hour and 0.01875 per idle hour at the [published floor](https://getfloo.com/docs/guides/sandboxes#pricing).
+
+```sh
+python3 benchmarks/burst-queue/gap.py
+python3 benchmarks/burst-queue/gap.py --extra 20
+python3 benchmarks/burst-queue/gap.py --short-passes 82
+python3 benchmarks/burst-queue/gap.py --worker 0.00022
+python3 -m unittest discover -s benchmarks/burst-queue
+```
+
+One policy stays attached through the gap. The other stays warm for five seconds and detaches. With five extra full-CPU seconds after detachment and all 100 attempts passing, the short window costs 0.000973958333 modeled credits per pass. Staying attached costs 0.0011875.
+
+| Change one assumption | Lower modeled cost per pass |
+|---|---|
+| Add 20 full-CPU seconds instead of five | Stay attached |
+| Only 82 of 100 short-window attempts pass | Stay attached |
+| Add 0.00022 worker credits per detached attempt | Stay attached |
+
+Use `--gap` and `--warm` for durations in seconds. Set `--extra` to additional billed full-CPU seconds, such as rebuilding state. Elapsed restart latency can differ from billed compute. If the gap ends while warm, the model adds no restart work. Set `--worker` only for incremental worker credits during recovery. The default is zero.
+
+Each attempt runs both tests, including failures, and terminates immediately after the second test. `--kept-passes` and `--short-passes` count successful outcomes in 100 attempts each. The calculator withholds a comparison if either has no successes. Include common worker charges, model calls, storage and plan costs in a full budget, especially when pass counts differ. All timings and success rates here are synthetic. A job that needs live process state must first pass a continuity test.
