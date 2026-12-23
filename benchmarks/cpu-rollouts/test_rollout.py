@@ -36,6 +36,26 @@ class RolloutTests(unittest.TestCase):
         self.assertEqual(recovered, json.loads(self.cli("run", resumed).stdout))
         self.assertEqual(recovered, json.loads(self.cli("verify", resumed).stdout))
 
+    def test_committed_zero_survives_restart(self):
+        path = self.root / "saved.db"
+        self.cli("run", path, "--interrupt-after-commit", "7", code=75)
+        self.assertIn("8/10 graded", self.cli("verify", path, code=1).stderr)
+        db = sqlite3.connect(path)
+        self.addCleanup(db.close)
+        self.assertEqual(db.execute("SELECT reward FROM grades WHERE episode=7").fetchone(), (0,))
+        recovered = json.loads(self.cli("run", path).stdout)
+        fresh = json.loads(self.cli("run", self.root / "fresh.db").stdout)
+        self.assertEqual(recovered, fresh)
+        self.assertEqual(recovered["attempts"], 10)
+        self.assertEqual(db.execute("SELECT starts FROM attempts WHERE episode=7").fetchone(), (1,))
+
+    def test_invalid_stop(self):
+        path = self.root / "invalid.db"
+        self.cli("verify", path, "--interrupt-after-commit", "1", code=2)
+        self.cli("run", path, "--interrupt-after-commit", "10", code=2)
+        self.cli("run", path, "--interrupt-after-commit", "2", "--interrupt-at", "2", code=2)
+        self.assertFalse(path.exists())
+
     def test_invalid_and_duplicate_delivery(self):
         path = self.root / "grades.db"
         self.cli("run", path, "--interrupt-at", "0", code=75)

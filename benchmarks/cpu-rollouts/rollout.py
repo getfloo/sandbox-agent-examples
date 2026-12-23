@@ -94,7 +94,7 @@ def summary(db, episodes, *, require_complete):
     }
 
 
-def run(db, episodes, interrupt_at):
+def run(db, episodes, interrupt_at, interrupt_after_commit=None):
     db.executescript(SCHEMA)
     with db:
         db.execute("INSERT OR IGNORE INTO manifest VALUES (1, ?, ?)", (WORKLOAD, episodes))
@@ -111,6 +111,9 @@ def run(db, episodes, interrupt_at):
             print(f"Interrupted after episode {episode} returned, before committing its grade.", file=sys.stderr)
             return 75
         record(db, episode, output)
+        if episode == interrupt_after_commit:
+            print(f"Interrupted after episode {episode} committed.", file=sys.stderr)
+            return 75
     return 0
 
 
@@ -119,18 +122,23 @@ def main():
     parser.add_argument("action", choices=("run", "verify"))
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("--episodes", type=int, default=1000)
-    parser.add_argument("--interrupt-at", type=int, help="exit 75 before this episode commits (zero-based)")
+    stop = parser.add_mutually_exclusive_group()
+    stop.add_argument("--interrupt-after-commit", type=int, help="exit 75 after this episode commits (zero-based)")
+    stop.add_argument("--interrupt-at", type=int, help="exit 75 before this episode commits (zero-based)")
     args = parser.parse_args()
     if not 1 <= args.episodes <= 1000:
         parser.error("--episodes must be between 1 and 1000")
     if args.interrupt_at is not None and (args.action != "run" or not 0 <= args.interrupt_at < args.episodes):
         parser.error("--interrupt-at needs a run and an episode in the batch")
+    if args.interrupt_after_commit is not None and (
+            args.action != "run" or not 0 <= args.interrupt_after_commit < args.episodes):
+        parser.error("--interrupt-after-commit needs a run and an episode in the batch")
     start = time.monotonic()
     uri = args.checkpoint.resolve().as_uri() + ("?mode=ro" if args.action == "verify" else "?mode=rwc")
     db = sqlite3.connect(uri, uri=True)
     try:
         if args.action == "run":
-            status = run(db, args.episodes, args.interrupt_at)
+            status = run(db, args.episodes, args.interrupt_at, args.interrupt_after_commit)
             if status:
                 return status
         print(json.dumps(summary(db, args.episodes, require_complete=True), indent=2))
