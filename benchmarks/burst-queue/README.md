@@ -60,3 +60,33 @@ One policy stays attached through the gap. The other stays warm for five seconds
 Use `--gap` and `--warm` for durations in seconds. Set `--extra` to additional billed full-CPU seconds, such as rebuilding state. Elapsed restart latency can differ from billed compute. If the gap ends while warm, the model adds no restart work. Set `--worker` only for incremental worker credits during recovery. The default is zero.
 
 Each attempt runs both tests, including failures, and terminates immediately after the second test. `--kept-passes` and `--short-passes` count successful outcomes in 100 attempts each. The calculator withholds a comparison if either has no successes. Include common worker charges, model calls, storage and plan costs in a full budget, especially when pass counts differ. All timings and success rates here are synthetic. A job that needs live process state must first pass a continuity test.
+
+## Which paid Floo plan covers a four-hour batch?
+
+Choose paid Pro in this model. All 1,000 small jobs arrive together. Each attempt takes 120 full-CPU seconds plus five warm seconds before slot release. Twenty fail on the first attempt and pass on a single retry. The app accepts a job's result as soon as its command finishes.
+
+Run the [deadline calculator](deadline.py) from the checkout root.
+
+```sh
+python3 benchmarks/burst-queue/deadline.py
+python3 benchmarks/burst-queue/deadline.py --deadline 129600
+python3 benchmarks/burst-queue/deadline.py --reserved 8
+python3 benchmarks/burst-queue/deadline.py --jobs 100 --seconds 300 --fail-first 0 --deadline 600
+python3 -m unittest discover -s benchmarks/burst-queue -p test_deadline.py -v
+```
+
+Expect `Pro`, `Starter`, `Team` and `null` for `lowest_covered_plan`, then five passing tests.
+
+| Default workload | Monthly plan | Included credits | Small slots | Final result |
+|---|---:|---:|---:|---:|
+| Starter | $4 | 4 | 1 | 35 h 24 min 55 s |
+| Paid Pro | $25 | 25 | 16 | 2 h 13 min 15 s |
+| Team | $250 | 250 | 64 | 33 min 15 s |
+
+All three use 1.8115625 modeled test VM credits. The plan floor and available slots differ. With eight vCPUs reserved for other work, Pro needs 4 h 26 min 35 s. The last example queues 100 five-minute jobs. Even Team takes 605 seconds with the five-second warm tail. No listed plan meets that ten-minute deadline.
+
+The [Floo schedule](https://getfloo.com/pricing) supplies subscription prices, credits and limits. The calculator assumes one builder, one app, unused monthly credits and small 512 MiB machines. It compares recurring paid plans with enough included credits and a timely last result. It excludes trials, custom contracts and additional credit purchases. Use whole seconds. Keep each attempt within an hour including warm time.
+
+The model assumes immediate starts and a full vCPU during execution. Use measured durations and include setup before making a capacity commitment. It reserves slots without billing for other workers. Deduct other usage from available credits and budget separately for workers, storage and remote inference. No model or VM runs here.
+
+> Agent prompt: vary the deadline while holding the test work fixed. Show when Pro stops fitting and why the test VM credits stay constant.
