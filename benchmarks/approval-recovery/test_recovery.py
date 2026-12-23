@@ -1,7 +1,7 @@
 import sqlite3
 import unittest
 
-from replay import (EXPECTED, JOB, LEFT, RIGHT, approve, deliver, digest, prepare,
+from replay import (EXPECTED, JOB, LEFT, RIGHT, approve, deliver, digest, permission, prepare,
                     reconcile, replay)
 
 
@@ -12,6 +12,7 @@ class Recovery(unittest.TestCase):
         self.addCleanup(self.db.close)
         self.addCleanup(self.dest.close)
         prepare(self.db, 'analyst', JOB, EXPECTED)
+        permission(self.db, 'dispatcher', JOB, True)
 
     def approve(self):
         approve(self.db, 'reviewer', JOB, 1, digest(EXPECTED))

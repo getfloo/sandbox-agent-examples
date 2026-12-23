@@ -38,3 +38,22 @@ The two SQLite files model separate commits on one machine. The example holds a 
 ## Agent prompt
 
 > Run the recovery tests. Change one input after approval. Show that the old approval cannot authorize the new revision. Do not send anything or use a provider account.
+
+## Can two workers retry the same approved tool call?
+
+Run the four [dispatcher tests](test_dispatch.py) from the checkout root. Each worker opens its own SQLite connections. A barrier releases both workers together.
+
+```sh
+python3 -m unittest discover -s benchmarks/approval-recovery -p test_dispatch.py -v
+```
+
+| Event | Required outcome |
+|---|---|
+| The trusted app revokes the dispatcher's grant after review | Delivery stops before writing a receipt, even with a grant for the next week. |
+| Access expires after the destination commits but before the app records success | No reconciliation until access returns. The next authorized attempt records the existing receipt. |
+| Two workers start the same action | One delivers, the other sees completion. |
+| Two workers retry after the acknowledgement is lost | One reconciles, the other sees completion. The mock holds one receipt. |
+
+The coordinator checks both the role and a current grant for the actor, owner and job. Approval covers a specific report revision. Keep grant administration outside the agent's tools. Revocation applies to later attempts and cannot undo a delivery already in progress.
+
+SQLite serializes these local writers with an immediate transaction. For a remote API, keep the claim transaction short, recheck access before dispatch and require a destination that can deduplicate the action or show a receipt. This fixture cannot prove a remote API's behavior.
