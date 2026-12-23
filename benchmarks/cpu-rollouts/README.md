@@ -100,3 +100,28 @@ PY
 ```
 
 With `--interrupt-at 7` the same ten grades need eleven attempts. With `--interrupt-after-commit 7` the driver skips the saved zero and starts at episode 8. This single-driver replay checks restart accounting. Concurrent coordinators need their own claim and fencing protocol.
+
+## What happens when a worker loses its lease?
+
+Keep the job ID stable. Issue a new attempt number every time the coordinator grants an episode to a worker. A completion must match the current attempt, arrive before its deadline and find the episode still running. The coordinator owns the clock and binds the attempt to the worker.
+
+From the checkout root, run the [lease example](leases.py) and [five tests](test_leases.py).
+
+```sh
+python3 benchmarks/cpu-rollouts/leases.py
+python3 -m unittest discover -s benchmarks/cpu-rollouts -p test_leases.py -v
+```
+
+Expect `PASS: 3 starts, 1 valid zero, 2 cancellations, stale result rejected`.
+
+| Episode | Failure | Outcome |
+|---|---|---|
+| 7 | A result arrives after another worker takes over | The old attempt loses. The replacement earns zero and that grade counts. |
+| 8 | A queued episode is cancelled | No worker starts. |
+| 9 | An episode is cancelled after work starts | The coordinator rejects the result. The start still counts. |
+
+The example reopens a local SQLite file and uses a logical clock. A ten-tick lease and a two-start cap are choices for this test. Two coordinators also race to recover one job. A separate race between completion and cancellation permits only one terminal decision. Exhausted jobs stay ungraded.
+
+In a hosted evaluator, keep the job and accepted result outside the test VM. Use a trusted clock at commit time. Check that the previous worker stopped before reclaiming a job. Cancelling a database row does not stop a VM or undo a tool call. Terminate active work separately, check its status and include any billed attempts. No hosted cancellation or external effects are tested here.
+
+> Agent prompt: run both checks locally. Explain why episode 7 gets a zero and the two cancelled episodes get no grade. Show that an exhausted job cannot start a third time.
