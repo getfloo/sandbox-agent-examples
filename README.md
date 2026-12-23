@@ -17,3 +17,7 @@ Python 3 and Git are required. The local run takes about one minute, needs no cr
 ## Resumable CPU rollouts
 
 [Run and verify the local CPU rollout example](benchmarks/cpu-rollouts/). Interrupt a batch after a worker returns, resume from SQLite, and verify that each episode contributes one grade. The example includes expected zeros, rejects invalid outputs and uses only the Python standard library.
+
+## Approval after a spreadsheet reconciliation
+
+[Recover an approved report without a duplicate delivery](benchmarks/approval-recovery/). Run a local CSV comparison, stop after a mock destination saves the report, and restart in a fresh Python process. Check that an edited report and a different user's delivery request both fail.
