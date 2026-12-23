@@ -21,3 +21,7 @@ Python 3 and Git are required. The local run takes about one minute, needs no cr
 ## Approval after a spreadsheet reconciliation
 
 [Recover an approved report without a duplicate delivery](benchmarks/approval-recovery/). Run a local CSV comparison, stop after a mock destination saves the report, and restart in a fresh Python process. Check that an edited report and a different user's delivery request both fail.
+
+## Burst capacity and cost per successful job
+
+[Model a burst of 100 jobs](benchmarks/burst-queue/). Set aside worker capacity, charge for failed attempts and check when the last job finishes versus when the final VM detaches. The calculator uses synthetic durations and Floo credit rates.
