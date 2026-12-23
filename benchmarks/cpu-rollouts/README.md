@@ -23,9 +23,9 @@ python3 "$runner" verify "$out/fresh.db" > "$out/fresh.json"
 Interrupt a second batch at episode 7. Exit 75 means that the worker returned and the driver stopped before committing its grade. Resume without the interrupt flag.
 
 ```sh
-status=0
-python3 "$runner" run "$out/resumed.db" --interrupt-at 7 || status=$?
-test "$status" -eq 75
+exit_code=0
+python3 "$runner" run "$out/resumed.db" --interrupt-at 7 || exit_code=$?
+test "$exit_code" -eq 75
 python3 "$runner" run "$out/resumed.db"
 python3 "$runner" verify "$out/resumed.db" > "$out/resumed.json"
 ```
