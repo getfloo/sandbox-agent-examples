@@ -147,3 +147,23 @@ The final case drops the acknowledgement after a successful conditional Git upda
 A Git ref gives this example one publication point. A mounted directory has a different contract. For a volume, write separate versions and verify every expected file before changing the application's current version. This test makes no volume calls.
 
 > Agent prompt: Change only the expected-results destination. Confirm the source is untouched. Explain how the caller verifies a lost response without issuing a second write.
+
+## Can a green test suite leave an old preview running?
+
+Run from the repository root in Python 3.10+ with loopback access. No keys, cloud calls or model requests.
+
+```bash
+python3 benchmarks/intermittent-edit/preview.py
+python3 -m unittest discover -s benchmarks/intermittent-edit -p test_preview.py -v
+```
+
+```text
+3 cases passed on disk, HTTP 200 with 599 cents rejected
+fresh preview, HTTP 200 with 0 cents and matching revision accepted
+```
+
+The listener loads the existing shipping fixture once. A separate process tests the saved edit. The first listener still charges $5.99 on a $50 order. The second loads the repaired file and returns zero. The reviewer requires the expected revision digest and the right quote. An application-provided marker is a freshness check, not an identity or security guarantee.
+
+Both listeners bind only to loopback on temporary ports. The tests check cleanup after an interrupted review. This local fixture makes no claim about a provider's public tunnel, timeout or billing. Use only the supplied synthetic files.
+
+Agent prompt: Explain why both previews returned HTTP 200. Keep the new revision but send the old price to the verifier and confirm the review fails.
