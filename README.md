@@ -54,6 +54,8 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 ## Burst capacity and cost per successful job
 
+[Dispatch ten evaluations after a model reply](benchmarks/burst-queue/#how-can-an-app-retry-one-of-ten-evaluations). Check a blocked-network request with the real Python SDK and reopen the app’s result ledger after every simulated sandbox is gone.
+
 [Model a burst of 100 jobs](benchmarks/burst-queue/). Set aside worker capacity, charge for failed attempts and check when the last job finishes versus when the final VM detaches. The calculator uses synthetic durations and Floo credit rates.
 
 [Verify the last correct Python result](benchmarks/burst-queue/#how-long-until-all-100-python-results-are-correct) across 100 local jobs. Compare a separate queue simulation with and without retries.
