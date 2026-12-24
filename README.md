@@ -30,6 +30,8 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 [Regrade a saved batch with two workers](benchmarks/cpu-rollouts/#can-cleanup-run-while-two-workers-regrade-a-batch) while protecting active readers from cleanup.
 
+[Reconcile a failed grader and its retry](benchmarks/cpu-rollouts/#what-did-each-customer-job-cost-after-a-grader-crashed) by customer and compare the same VM time on three providers.
+
 ## Approval after a spreadsheet reconciliation
 
 [Recover an approved report without a duplicate delivery](benchmarks/approval-recovery/). Run a local CSV comparison, stop after a mock destination saves the report, and restart in a fresh Python process. Check that an edited report and a different user's delivery request both fail.

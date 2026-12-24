@@ -27,6 +27,9 @@ class Fanout(unittest.TestCase):
     def test_real_workers(self):
         self.assertEqual(f.run(4), f.run(4, True))
 
+    def test_modal_half_physical_core_for_one_vcpu(self):
+        self.assertAlmostEqual(f.estimate(1, False)["modal"], 744 * 0.000023045)
+
     def test_cost_reversal(self):
         for provider in ("floo", "modal", "e2b"):
             self.assertLess(f.estimate(4, False)[provider], f.estimate(1, False)[provider])
