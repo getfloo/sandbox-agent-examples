@@ -31,6 +31,7 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 [Query a real language server](benchmarks/editor-recovery/) after the HTTP client disconnects, after clangd restarts and after a worker exits with an unfinished job.
 
 [Catch a stale preview after tests pass](benchmarks/intermittent-edit/#can-a-green-test-suite-leave-an-old-preview-running) with a local HTTP request.
+[Check a replacement preview link and reviewer access](benchmarks/intermittent-edit/handoff/) with the same build at two addresses.
 
 [Reconcile a conflicting draft in two Git clones](benchmarks/intermittent-edit/#what-if-another-agent-edited-my-file-while-i-was-offline) and count file paths separately from payload bytes.
 
