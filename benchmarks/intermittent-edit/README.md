@@ -4,6 +4,8 @@
 
 This is a deterministic, one-minute repair cycle for comparing the same work on floo and E2B. It compresses a sparse hour into a small correctness fixture. Its result alone cannot establish an hourly cost, a provider recommendation or a change in assistant behavior.
 
+[Check two short Python tests and a model wait](TWO-BURSTS.md). Compare default and tuned idle timers and find when a separate worker uses less compute.
+
 For a five-minute session with 85% wait time, use the [1,000-session review protocol](REVIEW.md).
 
 ## What it reuses
