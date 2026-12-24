@@ -53,3 +53,5 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 [Race two coordinators while the first worker stays alive](benchmarks/long-job/#what-if-the-original-worker-is-still-alive). Check ownership before publishing and replay a lost acknowledgment.
 
 [Replay a late CSV upload](benchmarks/long-job/#can-a-late-upload-replace-an-accepted-report) and check which report the customer can download.
+
+[Resume a two-part CI upload](benchmarks/long-job/#can-cleanup-race-an-interrupted-upload) and race cleanup against publication.

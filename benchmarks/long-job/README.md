@@ -84,3 +84,37 @@ The offline calculator uses [Floo's published rates](https://getfloo.com/pricing
 Retaining 110 uploads and 100 private copies costs 0.00169504 modeled credits per accepted report including VM time. Copying all ten losers too brings it to 0.00172856. The amounts exclude the app, database, model calls, workspace, network, additional requests and plan commitment. The replay uses tiny files and measures no provider charges.
 
 > Agent prompt: Run both races and the tests. Show which CSV a customer can retrieve after the late upload, identify the write that selects it and explain how to find a copy left by a crash without serving it.
+
+## Can cleanup race an interrupted upload?
+
+Run from the repository root with Python 3.10 or later. These commands use only temporary files and SQLite.
+
+```bash
+python3 benchmarks/long-job/transfer.py
+python3 -m unittest discover -s benchmarks/long-job -p test_transfer.py -v
+```
+
+Expect `PASS 1 partial removed, 1 accepted report`, a digest beginning `7557ec9f` and ten passing tests.
+
+The [fixture](transfer.py) has one CI job, a known two-part CSV and one replacement budget. The first upload stops after the header. At tick 10 the app retires that slot and starts a replacement under a new key. A cleanup plan taken halfway through the replacement cannot remove the completed file.
+
+* Resume by sending the next verified part. An identical repeated part returns the current offset in parts. Wrong bytes or a different commit and suite revision fail.
+* Insert the receipt and set the slot to accepted in one transaction. Readers use only that receipt. They check the file again before returning bytes.
+* Cleanup first compares the slot, part count and digest with its plan. It can retire only an expired open upload without a receipt. Retired keys cannot be reused. A second step verifies the bytes before removal. A mismatch stops cleanup for review.
+
+The [tests](test_transfer.py) race two SQLite connections and force both orderings separately. They use synthetic ticks around the deadline. Use database time in a service. A crash between a file append and the database write can leave unexpected bytes. Keep those for review. A crash after unlinking lets the next pass finish retirement.
+
+This is a single trusted writer design. The local lock covers all file changes. On remote storage, fence the slot in the app, drain any outstanding writes and use private, never-reused keys. If another writer can replace a key, require an atomic version precondition from the storage backend or leave it alone. The part count is an app version, not a storage generation.
+
+### Retry the transfer or rerun the test?
+
+The separate [Floo rate model](https://getfloo.com/pricing#pricing-schedule) assumes 1,000 accepted results. Each attempt uses one full vCPU and 512 MiB for 120 seconds plus five warm seconds. Each output consists of two 4 MiB objects. Count one write and read per object, including verification of abandoned parts. Retain each for one billing month.
+
+| Recovery after 20 interruptions following the first part | VM starts | Objects | Credits per accepted result |
+|---|---:|---:|---:|
+| Resume from a verified source outside the VM | 1,000 | 2,000 | 0.00205502 |
+| Run the test again and upload both parts | 1,020 | 2,020 | 0.00209333 |
+
+The first row assumes that source already exists. Include the cost of keeping it, the app, database, extra requests, transfer, startup, workspace and plan before choosing a strategy. The fixture uses tiny CSVs and does not measure provider usage.
+
+> Agent prompt: Run the tests. Identify the two competing database decisions, then show why a stale cleanup plan and a changed file each prevent removal.
