@@ -29,3 +29,7 @@ Python 3 and Git are required. The local run takes about one minute, needs no cr
 ## Durable coding experiments
 
 [Recover a patch decision](benchmarks/selection-journal/) after the coordinator stops. Two candidates target one base revision. Only one wins, even when both improve the validation score.
+
+## Check an agent's tool result
+
+[Run an OpenAI Agents SDK tool with a scripted model](benchmarks/tool-receipt/). Four identical success messages produce one verified report. The SDK runs locally with no API keys.
