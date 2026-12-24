@@ -2,6 +2,8 @@
 
 Runnable examples, fixed inputs, and the artifacts behind sandbox comparisons.
 
+[Check SDK compatibility before the first run](benchmarks/sdk-preflight/). Reproduce two version errors and verify Python and Node output locally.
+
 ## Intermittent coding workload
 
 ```sh
