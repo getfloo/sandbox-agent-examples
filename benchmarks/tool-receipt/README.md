@@ -34,3 +34,24 @@ The tests also cover an omitted call after success and two owners with the same 
 For a [Floo deployment](https://getfloo.com/docs/guides/openai-agents-sdk), keep the model client, authenticated owner and expected inputs in your app. The model provider runs inference. A separate Agent Computer can run the requested command. Save validated output to durable storage before terminating it. The local subprocess checks trusted test code only. It does not provide a security boundary or test a hosted provider.
 
 > Agent prompt: run the offline fixture after installing the dependency. Explain why the stale report fails even when its amount is correct. Do not configure a key or call a remote service.
+
+## Can the web app still answer while a shell tool is running?
+
+Run this separate example on macOS or Linux with Python 3.10 or later. From a fresh directory, use
+
+```bash
+git clone https://github.com/getfloo/sandbox-agent-examples.git
+cd sandbox-agent-examples
+python3 benchmarks/tool-receipt/web_job.py
+python3 -m unittest discover -s benchmarks/tool-receipt -p check_web.py -v
+```
+
+Expect `PASS web requests during shell work, one verified report` and three passing tests. No SDK or network access is needed after cloning.
+
+The [WSGI fixture](web_job.py) returns 202 for Alice's report. The driver starts a fixed shell script in a fresh directory, then holds it at a pipe read. While the process is alive the same app answers a health request and reports the job as running to Alice. Bob gets 404 on submission and status checks. The shell receives neither the WSGI environment nor app credentials. It reads a test mode on stdin. No request supplies shell text.
+
+The collector accepts 1,200 cents after the shell exits. It rejects 1,199 cents, a nonzero exit and a timeout. Each working directory is removed before the final status check.
+
+This is an in-process contract test with synthetic identities and one in-memory job. The harness invokes requests directly. It does not test network latency, real sign-in, queue durability, a hosted VM or isolation. Never run customer code through this local shell. In a deployed app, authenticate on the server, persist the job before returning 202 and dispatch it from a separate worker into a fresh sandbox. Keep credentials in the app.
+
+> Agent prompt: Run the local web job and tests. Identify the checks that run while the shell is blocked and the cases where the app must withhold the result.
