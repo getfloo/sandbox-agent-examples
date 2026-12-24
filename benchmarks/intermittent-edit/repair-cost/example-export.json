@@ -1,0 +1,17 @@
+{
+  "success": true,
+  "data": {
+    "period": {"start":"2026-12-10T10:00:00Z", "end":"2026-12-10T11:00:00Z"},
+    "currency": "USD",
+    "status": "settled",
+    "sandboxes": [
+      {"sandbox_id": "sb-worker", "total_cost_usd": 0.0020},
+      {"sandbox_id": "sb-first", "total_cost_usd": 0.0010},
+      {"sandbox_id": "sb-retry", "total_cost_usd": 0.0020},
+      {"sandbox_id": "sb-second", "total_cost_usd": 0.0015},
+      {"sandbox_id": "sb-failed", "total_cost_usd": 0.0010}
+    ],
+    "unallocated": {"total_cost_usd": 0.0005},
+    "total_cost_usd": 0.0080
+  }
+}

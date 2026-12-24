@@ -1,0 +1,58 @@
+{
+  "source": "Historical Click duration sessions. Aggregate Sandbox billing deltas across the org, excluding model tokens. Comparators are calculations, not executed controls.",
+  "formula": "wall_ms / 3600000 * (reserved_vcpu * 0.045 + memory_gib * 0.015). Percent below model = 100 * (1 - org_delta / modeled_cost), computed before display rounding.",
+  "runs": [
+    {
+      "day": "2026-11-30",
+      "worker_mib": 2048,
+      "wall_ms": 395519,
+      "command_ms": 13121,
+      "modeled_project_vm_attached_ms": 27315,
+      "configured_warm_seconds": 2,
+      "hidden_tests_passed": 34,
+      "org_sandboxes_delta_usd": "0.002732420",
+      "always_attached_models": [
+        {
+          "memory_gib": "2",
+          "reserved_vcpu": "0.5",
+          "usd_per_hour_at_cpu_floor": "0.0525",
+          "modeled_usd_12dp": "0.005767985417",
+          "percent_below_model_4dp": "52.6278"
+        },
+        {
+          "memory_gib": "0.5",
+          "reserved_vcpu": "0.25",
+          "usd_per_hour_at_cpu_floor": "0.01875",
+          "modeled_usd_12dp": "0.002059994792",
+          "percent_below_model_4dp": "-32.6421"
+        }
+      ]
+    },
+    {
+      "day": "2026-12-06",
+      "worker_mib": 512,
+      "wall_ms": 371546,
+      "command_ms": 10008,
+      "modeled_project_vm_attached_ms": 23058,
+      "configured_warm_seconds": 2,
+      "hidden_tests_passed": 34,
+      "org_sandboxes_delta_usd": "0.001033720",
+      "always_attached_models": [
+        {
+          "memory_gib": "2",
+          "reserved_vcpu": "0.5",
+          "usd_per_hour_at_cpu_floor": "0.0525",
+          "modeled_usd_12dp": "0.005418379167",
+          "percent_below_model_4dp": "80.9220"
+        },
+        {
+          "memory_gib": "0.5",
+          "reserved_vcpu": "0.25",
+          "usd_per_hour_at_cpu_floor": "0.01875",
+          "modeled_usd_12dp": "0.001935135417",
+          "percent_below_model_4dp": "46.5815"
+        }
+      ]
+    }
+  ]
+}
