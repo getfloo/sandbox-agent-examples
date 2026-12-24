@@ -24,6 +24,10 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 [Recover a draft after a rename or deletion](benchmarks/intermittent-edit/#what-if-another-agent-renamed-or-deleted-my-file) without recreating the old path.
 
+## Package mirror
+
+[Inspect the outbound settings](benchmarks/package-mirror/) of a Python SDK request and try two mock destinations offline.
+
 ## Browser evidence
 
 [Verify a screenshot and its Playwright trace](benchmarks/browser-evidence/) after the browser closes. Hide partial transfers and reject artifacts from older attempts.
