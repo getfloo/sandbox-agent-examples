@@ -50,6 +50,34 @@ Run `python3 bounded.py --no-retry --save partial.json` separately. Expect exit 
 
 This runs local subprocesses. It does not allocate CPU or memory quotas, measure a hosted queue or establish provider billing. For a hosted comparison, record [requested and allocated sizes](https://getfloo.com/docs/guides/sandbox-limits#can-ten-builds-run-at-once), VM attachment and actual release separately.
 
+## Should a slow build block the next batch?
+
+From this directory, run the first command above to create `pages/` if needed. Then run the [dispatch model](dispatch.py).
+
+```bash
+python3 dispatch.py pages --save dispatch.json
+python3 -m unittest -v test_dispatch
+```
+
+Expect eight passing tests. A stale page stops the model. The driver checks the actual local pages, then assigns synthetic service times to their task IDs. It ignores laptop timings and uses no provider. This comparison has no refusals or retries.
+
+All ten jobs arrive at second zero in ID order. Four slots are free. Task 1 needs eight seconds to return the correct page. The other nine need two seconds each. Hold a slot for one extra second after verification to model cleanup. A wave waits for every slot in the batch to close. Rolling dispatch admits the next job into each released slot.
+
+| Model, seconds | Last correct page | Last confirmed release | Wait for tasks 9 and 10 |
+|---|---:|---:|---|
+| Waves | 14 | 15 | 12, 12 |
+| Rolling | 8 | 9 | 6, 6 |
+| Rolling with alternating customers | 8 | 9 | 0, 0 |
+| Waves with one start per second | 18 | 19 | 15, 16 |
+| Rolling with one start per second | 11 | 12 | 8, 9 |
+| Slow task last, waves or rolling | 14 | 15 | 6, 6 |
+| Rolling with task 2 release unconfirmed | 11 | Unknown | 9, 9 |
+
+- Inspect `rows` in the JSON for each job’s wait, verification and release. Every fully released schedule uses 36 occupied slot-seconds. A shorter deadline does not imply lower charges.
+- Customer A owns tasks 1 through 8. Customer B owns 9 and 10. Alternating takes one job per customer per turn, starting with 1, 9, 2, 10. Task 3 waits three seconds instead of zero. This is an app scheduling choice.
+- The paced cases impose a one-second minimum gap between starts. Check whether your provider limits [creation requests](https://docs.e2b.dev/billing) or [allocated vCPUs](https://vercel.com/docs/sandbox/pricing). A file edit in an existing workspace need not create another sandbox.
+- With a lost close, keep that slot unavailable and use the other three. The ten results can still be valid while total occupancy remains unknown.
+
 ## Check the work
 
 Each workspace receives [build.py](build.py) and a task-specific input. It builds a static table of 1,001 shipping prices. The edit moves the free-shipping threshold from 5,001 to 5,000 cents. For a $50 order, shipping changes from 599 cents to zero. Both commands print the same line for the same task.
