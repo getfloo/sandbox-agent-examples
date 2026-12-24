@@ -39,7 +39,7 @@ PY
 
 ## Match the work
 
-Use one fresh workspace per ID. Run one session at a time. Alternate provider order on odd and even IDs, rotating the first provider for three or more. Pair identical plan rows within the same region and time block. Pin the commit, driver location, SDK, Python version, image digest, plan, CPU request and cap, RAM, disk and network policy. Start with one vCPU and 512 MiB. Report unavailable shapes and pool or image differences as separate cohorts. Split fresh image builds from prepared templates. Record preparation and queue time even when outside the session.
+Use one fresh workspace per ID. Run one session at a time. Alternate provider order on odd and even IDs, rotating the first provider for three or more. Pair identical plan rows within the same region and time block. Pin the commit, driver location, SDK, Python version, image digest, plan, CPU request and cap, RAM, disk and network policy. Start with one vCPU and 512 MiB. Report unavailable shapes and pool or image differences as separate cohorts. For the [Awesome Tools pricing scenario](https://awesome.tools/blog/best-ai-agent-sandboxes), request two vCPUs and 4 GiB separately. [Floo rounds that request up](https://getfloo.com/docs/guides/sandboxes#size-a-sandbox) to a large VM with four vCPUs. Label that cohort unmatched and keep the same single-threaded guest. Split fresh image builds from prepared templates. Record preparation and queue time even when outside the session.
 
 | Nominal seconds | Operation | First required line |
 |---|---|---|
