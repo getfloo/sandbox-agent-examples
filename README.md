@@ -41,3 +41,5 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 ## Check an agent's tool result
 
 [Run an OpenAI Agents SDK tool with a scripted model](benchmarks/tool-receipt/). Four identical success messages produce one verified report. The SDK runs locally with no API keys.
+
+[Check a web app while a shell tool runs](benchmarks/tool-receipt/#can-the-web-app-still-answer-while-a-shell-tool-is-running). A synthetic customer can poll their report while the shell waits.
