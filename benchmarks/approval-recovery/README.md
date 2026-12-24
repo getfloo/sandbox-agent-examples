@@ -57,3 +57,39 @@ python3 -m unittest discover -s benchmarks/approval-recovery -p test_dispatch.py
 The coordinator checks both the role and a current grant for the actor, owner and job. Approval covers a specific report revision. Keep grant administration outside the agent's tools. Revocation applies to later attempts and cannot undo a delivery already in progress.
 
 SQLite serializes these local writers with an immediate transaction. For a remote API, keep the claim transaction short, recheck access before dispatch and require a destination that can deduplicate the action or show a receipt. This fixture cannot prove a remote API's behavior.
+
+## What if the destination cannot return a receipt?
+
+Use Python 3.10+ on Linux or macOS with SQLite. From the repository root, run once with a new output directory.
+
+```bash
+python3 benchmarks/approval-recovery/unknown.py --save approval-evidence
+python3 benchmarks/approval-recovery/wait_cost.py
+python3 -m unittest discover -s benchmarks/approval-recovery -v
+```
+
+```text
+before unknown writes 0 after audit unknown
+after unknown writes 1 after audit confirmed
+```
+
+The trusted controller saves one immutable snapshot for this job before it starts a child. The snapshot includes owner, job, action, destination, revision, report bytes and checksum. A revision change cancels the approval even when the bytes match. A new approval cannot clear an unresolved attempt.
+
+The local dispatcher stops its own child before or after a plain append. A fresh interpreter sees the same unknown outcome both times. The mock inbox would accept duplicates. The controller refuses another attempt in both cases.
+
+Inspect `approval-evidence/after/mock-inbox.jsonl` and the `attempt` table in each `controller.db`. Only the test observer reads the inbox. It supplies the matching record as a trusted manual audit in the second case. The first stays on hold. A missing record never proves the action failed.
+
+This models one logical operation in a trusted local directory. Authorization is checked at reservation. Revocation cannot recall an in-flight operation. Protect the controller and audit interface separately in an app. Only accept evidence obtained independently from the destination. Never treat a copy of the original request as evidence of delivery. No provider VM, credentials or network calls are involved.
+
+### What does an hour of approval cost per confirmed job?
+
+[Published Floo rates](https://getfloo.com/pricing#pricing-schedule) drive a separate model. For 100 jobs, 90 confirmed, each path runs two 300-second steps at one vCPU and 512 MiB. A small VM held through review uses the 0.25 vCPU floor for 3,600 seconds instead of five. Both paths end with another five warm seconds. Both store one 4 MiB checkpoint per job for one month with one write and one read.
+
+| Path | Compute and Storage credits | Credits per confirmed job |
+|---|---:|---:|
+| End after five warm seconds, use a fresh VM | 0.89415701 | 0.00993508 |
+| Same VM attached throughout review | 2.76655284 | 0.03073948 |
+
+The ten uncertain jobs still count toward usage. If none are confirmed, the unit cost is undefined. The clock, job sizes and outcome counts are assumptions independent of the tiny local report. Add startup, other file storage, transfer, the app, database, worker, model calls and any investigation costs. Set `extra_busy_seconds` in `model()` to budget extra full-CPU time per job. Subscription fees and included credits are separate. Starter permits a single small VM at a time with a one-hour lifetime. Only the split run fits that lifetime.
+
+Agent prompt: Compare both controller records and explain why an interrupted worker gives no evidence of delivery. Check the report revision against the independent audit. Leave any unresolved action on hold.
