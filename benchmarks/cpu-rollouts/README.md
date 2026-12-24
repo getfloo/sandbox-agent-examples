@@ -125,3 +125,33 @@ The example reopens a local SQLite file and uses a logical clock. A ten-tick lea
 In a hosted evaluator, keep the job and accepted result outside the test VM. Use a trusted clock at commit time. Check that the previous worker stopped before reclaiming a job. Cancelling a database row does not stop a VM or undo a tool call. Terminate active work separately, check its status and include any billed attempts. No hosted cancellation or external effects are tested here.
 
 > Agent prompt: run both checks locally. Explain why episode 7 gets a zero and the two cancelled episodes get no grade. Show that an exhausted job cannot start a third time.
+
+## Can I correct a grader without rerunning the policy?
+
+Use the saved outputs when the task, seed and policy stay fixed and only the rubric changes. The toy worker sorts a list. One rubric checks only whether all the original numbers came back. The corrected rubric also checks their order.
+
+Run this from the checkout root with Python 3.10 or later.
+
+```sh
+python3 benchmarks/cpu-rollouts/regrade.py
+python3 -m unittest discover -s benchmarks/cpu-rollouts -p test_regrade.py -v
+```
+
+Expect six passing tests and the following output.
+
+```text
+PASS: 10 saved outputs, only episode 7 changed, 20 grade records
+Modeled credits for 1000: regrade 0.029167, rerun 0.466667
+```
+
+The [local replay](regrade.py) saves ten outputs once and keeps their digests in a separate database table. The first rubric gives ten points. The corrected one gives nine because episode 7 is reversed. Running the corrected grader again leaves two records per episode, one for each revision. [Tests](test_regrade.py) forbid invoking the actor during regrading. A changed or missing final file rolls back the new grades. A changed seed or inconsistent recorded grade stops the job.
+
+For real work, retain the exact bytes with the input and policy revisions, rubric, seed and image digest. Store the trusted manifest separately. The fixture assumes fixed trusted code and local files. Its worker produces no model output and its directory disappears after the check.
+
+### Cost of a second pass
+
+The second line is a separate model of 1,000 episodes. At [Floo's small VM rates](https://getfloo.com/pricing#pricing-schedule), one active vCPU plus 0.5 GiB uses 0.0525 credits per hour. Regrading takes two assumed full-CPU seconds per episode. Regenerating adds 30. Exclude the shared first pass and assume zero retrieval, startup and warm overhead.
+
+A difference of 0.4375 compute credits leaves that much room for additional costs of preserving and reading the files. With 30 extra full-CPU seconds of retrieval per episode both modeled compute totals match. Add storage, worker charges, any remote inference and the plan floor separately. No provider was timed or billed.
+
+> Agent prompt: rerun both rubrics. Identify the changed episode and explain why a missing file must stop the new scoring pass. Do not call a model.
