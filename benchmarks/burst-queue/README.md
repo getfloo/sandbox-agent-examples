@@ -172,3 +172,31 @@ uv run --no-project --python 3.12 --with floo-sandbox==0.5.5 python benchmarks/b
 [The check](sdk_create.py) injects a 429 with Retry-After, a lost create reply followed by a successful name lookup, and a command capacity refusal. Expect one request and a generic Error for that 429 without a retry_after or headers attribute. The lost reply raises ConnectionError. Looking up the active name recovers the ID without another create. The final case raises ResourceExhaustedError. Internal transport helpers are test seams only. These observations cover the simulated inputs and SDK version shown.
 
 > Agent prompt: Compare paced and unpaced requests. Explain when a retry is allowed, identify the unresolved job and show why a late result is excluded from success while its VM remains in the ledger.
+
+## How can an app retry one of ten evaluations?
+
+Let the app keep the accepted results. Give each attempt a separate workspace. This [offline example](sdk_batch.py) waits for a ready decision, submits ten fixed tasks in groups of up to three and rejects a wrong answer from task 7 even though the command exited zero. It closes all the simulated sandboxes and reopens the app’s SQLite file. Only task 7 needs another attempt. A third dispatch finds no remaining work.
+
+Use Git and uv in an empty directory. The initial install fetches [floo-sandbox 0.5.5](https://pypi.org/project/floo-sandbox/0.5.5/). No provider credentials or hosted jobs are needed.
+
+```bash
+git clone https://github.com/getfloo/sandbox-agent-examples.git
+cd sandbox-agent-examples
+uv run --no-project --python 3.12 --with floo-sandbox==0.5.5 python benchmarks/burst-queue/sdk_batch.py
+uv run --no-project --python 3.12 --with floo-sandbox==0.5.5 python -m unittest discover -s benchmarks/burst-queue -p check_sdk_batch.py -v
+```
+
+Expect seven passing tests and these lines.
+
+```text
+waiting: 0 creates; first pass: 9/10 accepted; pending: 7
+retry: 7 only; final: 10/10 accepted; total: 355; 11 creates, 11 terminations
+```
+
+- **Before execution.** The [tests](check_sdk_batch.py) inspect the actual SDK messages before transport. Each request asks for one vCPU, 512 MiB, blocked outbound networking and a 120-second lifetime. The fixture rejects unapproved options, including an extra environment variable. These are application checks. It never tests enforcement on a hosted VM.
+- **During execution.** The mock answers SDK calls and runs only the fixed Python arithmetic in a temporary directory with an empty environment. It allows at most three open handles in the example. Processes run sequentially. This gives no startup or parallel speed measurement. Never pass user code to the local subprocess.
+- **After execution.** The caller checks the task number, exact total and exit status and keeps the answer key outside the job input. A primary key prevents duplicate grades. Only a pure calculation can retry this way. Reconcile external writes separately.
+
+The ledger assumes one fixed batch and one dispatcher. For a deployed app, authenticate the caller, key results by owner, batch, revision and task, and use [shared Postgres and a worker lease](https://getfloo.com/docs/guides/send-http-tasks-to-a-python-worker). Use [one sandbox per customer job](https://getfloo.com/docs/guides/sandboxes#how-do-i-run-code-submitted-by-a-customer) and set a deadline for the whole batch.
+
+> Agent prompt: Run the example and seven tests. Trace which fields the SDK sends, why task 7 is the only retry and which protections require a real hosted check.
