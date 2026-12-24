@@ -112,3 +112,22 @@ The original report says 401 cents. A correction changes the input to 402 cents 
 This fixture trusts its local auditor and models one logical write. In a deployed app, verify the destination evidence independently and restrict the audit operation to an authorized caller. The event ID alone proves nothing. A second event with a different ID or payload needs investigation. No real notification is sent.
 
 Agent prompt: Inspect the current, attempt and audit tables. Confirm the older delivery without changing the newer approval. Compare the one mock inbox row with the original bytes.
+
+## Can two owners reuse a correction ID?
+
+In a fresh checkout run these commands from the repository root with Python 3.10+ and SQLite.
+
+```bash
+python3 benchmarks/approval-recovery/corrections.py --save correction-evidence
+python3 -m unittest discover -s benchmarks/approval-recovery -p test_corrections.py -v
+```
+
+```text
+same correction ID, 2 owners, 2 queue entries, 0 external sends
+```
+
+North and south both use `correction-7` for revision 2 of `week-7`. Even the report bytes match. The controller takes the owner from a synthetic authenticated actor, checks the current recipient and binds the approval to the full report. It enforces uniqueness on (owner, action ID) and (owner, job, revision). Changing either the ID for an approved revision or the revision for a used ID fails.
+
+Inspect `correction-evidence/corrections.db`. The local transaction checks the current grant and records one outbox row per owner. A real app must authenticate the actor, protect the ledger and check access again before sending. This fixture stops at the queue. It assumes the prior delivery was resolved. Hold unknown previous outcomes until reconciliation.
+
+Agent prompt: Compare both snapshots and identify why the same correction ID cannot transfer the north approval to south. Change the revision and show that a new action needs a fresh approval.
