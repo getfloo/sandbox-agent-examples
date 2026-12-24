@@ -1,9 +1,12 @@
 import { FlooClient } from "floo-sandbox";
 
+const name = process.env.FLOO_SANDBOX_APP;
+if (!name) throw new Error("Set FLOO_SANDBOX_APP to your app name");
+
 let output;
 const floo = new FlooClient();
 try {
-  const app = await floo.apps.fromName("agent-demo", { createIfMissing: true });
+  const app = await floo.apps.fromName(name, { createIfMissing: true });
   const image = floo.images.fromRegistry("node:22");
   const sb = await floo.sandboxes.create(app, image, { timeoutMs: 600_000 });
   try {
