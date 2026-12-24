@@ -26,6 +26,8 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 ## Coding agent reconnect
 
+[Rebuild a coding agent's Python environment](benchmarks/editor-recovery/rebuild/) from a saved commit, patch and verified wheel after the first workspace disappears.
+
 [Query a real language server](benchmarks/editor-recovery/) after the HTTP client disconnects, after clangd restarts and after a worker exits with an unfinished job.
 
 [Catch a stale preview after tests pass](benchmarks/intermittent-edit/#can-a-green-test-suite-leave-an-old-preview-running) with a local HTTP request.
