@@ -32,6 +32,7 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 [Catch a stale preview after tests pass](benchmarks/intermittent-edit/#can-a-green-test-suite-leave-an-old-preview-running) with a local HTTP request.
 [Check a replacement preview link and reviewer access](benchmarks/intermittent-edit/handoff/) with the same build at two addresses.
+[Estimate the cost of polling a preview](benchmarks/intermittent-edit/polling/) with real local requests and a simulated hour.
 
 [Reconcile a conflicting draft in two Git clones](benchmarks/intermittent-edit/#what-if-another-agent-edited-my-file-while-i-was-offline) and count file paths separately from payload bytes.
 
