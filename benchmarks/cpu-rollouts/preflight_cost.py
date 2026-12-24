@@ -8,14 +8,18 @@ WARM = D("0.25") * D("0.045") + D("0.5") * D("0.015")
 READ = D("0.000668") / 1000
 
 
-def model(warm, hits=10, tasks=100, busy=1, check_ms=100):
+def model(warm, hits=10, tasks=100, busy=1, check_ms=100, *, manifest=False):
     if not all(type(n) is int for n in (warm, hits, tasks, busy, check_ms)):
         raise ValueError("integer inputs only")
     if not (0 <= hits <= tasks and tasks > 0 and busy > 0 and warm >= 0 and check_ms >= 0):
         raise ValueError("invalid time or count")
     # One unit is credits times 3,600 until final division. Avoid rounding near ties.
     attempt = ACTIVE * busy + WARM * warm
-    lookup = tasks * (ACTIVE * check_ms / 1000 + READ * 3600)
+    # Either one prebuilt manifest or one object per task. Verify every status.
+    if type(manifest) is not bool:
+        raise ValueError("manifest must be a boolean")
+    reads = 1 if manifest else tasks
+    lookup = tasks * ACTIVE * check_ms / 1000 + reads * READ * 3600
     repeat = tasks * attempt
     check = (tasks - hits) * attempt + lookup
     first = int(lookup // attempt) + 1
