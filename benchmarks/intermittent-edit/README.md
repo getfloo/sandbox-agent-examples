@@ -4,6 +4,8 @@
 
 This is a deterministic, one-minute repair cycle for comparing the same work on floo and E2B. It compresses a sparse hour into a small correctness fixture. Its result alone cannot establish an hourly cost, a provider recommendation or a change in assistant behavior.
 
+For a five-minute session with 85% wait time, use the [1,000-session review protocol](REVIEW.md).
+
 ## What it reuses
 
 The initial source and test are the literal SOURCE and TEST strings from the [public failing-test tutorial](https://getfloo.com/blog/build-a-coding-agent-that-fixes-failing-tests). The published [repair script](https://getfloo.com/examples/sandbox-agents/repair_agent.py) matched the pinned source revision `4d6d7d6dfce1901571d3e7a24a83a73dfd36d772`, SHA-256 `bcd05cc34cf4e06a493148c9f3e6faba86693a554aefe28846b327c6bd55498b`. The host supplies the two fixed edits in place of a model so that generation time and differing patches cannot change the workload.
