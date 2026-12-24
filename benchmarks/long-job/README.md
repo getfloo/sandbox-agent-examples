@@ -59,3 +59,28 @@ An expired lease cannot stop a process. Overlap is appropriate here because both
 Assume 100 accepted jobs. Every original job uses 40 busy seconds preparing input and 20 finishing. Ten replacements each use another 20 seconds from a checkpoint or 60 from scratch. Include five warm seconds per attempt. At [Floo's rates](https://getfloo.com/pricing#pricing-schedule), one full vCPU and 512 MiB use 0.0525 credits per hour. The attached idle rate is 0.01875. The three modeled costs per accepted job are about 0.00090104 credits without retries, 0.00093281 with resume and 0.00099115 with full restarts. Add actual checkpoint, coordinator, transfer, boot, storage and plan costs. No local timing is used as provider usage.
 
 > Agent prompt: Run the offline replay. Identify the exact transaction that transfers authority, show why the first result is stale and explain when the coordinator must stop instead of launching another worker.
+
+## Can a late upload replace an accepted report?
+
+Run from the repository root with Git and Python 3.10 or later. The [replay](artifact.py) uses synthetic CSVs, temporary local files, two threads and SQLite. No credentials or network calls.
+
+```bash
+python3 benchmarks/long-job/artifact.py
+python3 -m unittest discover -s benchmarks/long-job -p test_artifact.py -v
+```
+
+Expect `PASS 2 races, replacement CSV intact`, the same SHA-256 starting with `033706f8` twice and eight passing tests. Both CSVs have the same length. The customer must see 11, even when the worker reporting 99 finishes last.
+
+* The first worker stalls before uploading or after the app writes a private copy. At tick 10 its lease expires. The replacement wins and the first worker continues.
+* The app allocates each staging path, checks bytes against a trusted decision, and writes the verified buffer to a fresh private key. Only the current lease can record that key. Download looks up the customer, job and input revision and checks the size and digest again.
+* The [tests](test_artifact.py) also change staging after acceptance, corrupt the private copy, replay a lost reply and stop between the file and database writes. An unreferenced copy occupies space but no customer can select it via the lookup.
+
+This models application logic. In a service, authenticate the reader and worker separately, resolve their scope server-side and keep storage credentials out of worker code. The two directories here simulate that separation without enforcing permissions. Use database time for the lease. The expected digest binds bytes to an earlier review. It cannot tell you whether the analysis was correct.
+
+### Include unpublished bytes
+
+The offline calculator uses [Floo's published rates](https://getfloo.com/pricing#pricing-schedule) for 110 attempts yielding 100 accepted reports. Each attempt uses one busy vCPU and 512 MiB for 60 seconds, then five seconds at the warm CPU floor. Assume 10 MiB per object for one month and one write and one read per object, including audit reads of unused copies.
+
+Retaining 110 uploads and 100 private copies costs 0.00169504 modeled credits per accepted report including VM time. Copying all ten losers too brings it to 0.00172856. The amounts exclude the app, database, model calls, workspace, network, additional requests and plan commitment. The replay uses tiny files and measures no provider charges.
+
+> Agent prompt: Run both races and the tests. Show which CSV a customer can retrieve after the late upload, identify the write that selects it and explain how to find a copy left by a crash without serving it.
