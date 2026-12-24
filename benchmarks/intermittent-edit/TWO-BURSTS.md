@@ -31,7 +31,7 @@ Assume the workload fits 512 MiB and a Sprite meters 0.3 GB of actual memory whi
 | Fly Sprite, 10-second idle timer | `(10 × 0.0385 + 20 × 0.3 × 0.021875) / 3600` | $0.143403 |
 | Vercel Sandbox Pro, iad1, one creation | `(10 × 0.128 + 60 × 2 × 0.0212) / 3600 + 0.60 / 1000000` | $1.062822 |
 
-- [Floo](https://getfloo.com/pricing#pricing-schedule) bills 0.045 credits per vCPU-hour and 0.015 per GiB-hour. [A small VM](https://getfloo.com/docs/guides/sandboxes#pricing) holds 0.25 vCPU and 0.5 GiB while warm. The file survives detachment. Subscription overage is $1 per credit. Starter costs $4/month with four credits and one small VM at a time. With unused credits the timer change can leave the bill unchanged.
+- [Floo](https://getfloo.com/pricing#pricing-schedule) bills 0.045 credits per vCPU-hour and 0.015 per GiB-hour. [A small VM](https://getfloo.com/docs/guides/sandbox-sizes#pricing) holds 0.25 vCPU and 0.5 GiB while warm. The file survives detachment. Subscription overage is $1 per credit. Starter costs $4/month with four credits and one small VM at a time. With unused credits the timer change can leave the bill unchanged.
 - [Fly](https://fly.io/sprites/) meters CPU and memory used. An [open session or connection](https://docs.fly.io/sprites/concepts/lifecycle) can prevent sleep. Adjust awake time if that happens. Hot and cold storage cost extra. For example, 2 GB of hot storage held for 40 seconds on each of 1,000 runs adds `2 × 40 × 1000 × 0.000683 / 3600` or $0.015178 before any cold storage.
 - [Vercel](https://vercel.com/docs/sandbox/pricing) meters active CPU and provisioned memory with a one-minute memory minimum. Select one vCPU with 2 GB. Keep one sandbox for both commands. The calculation includes one creation per repair.
 
@@ -42,7 +42,7 @@ These are compute and creation estimates. Exclude storage, transfer, plan fees, 
 The second model moves the controller onto Floo. Both options spend two additional full CPU seconds in the gap calling the model and applying the patch. Inference stays remote. Use `--worker-gap` to change only this model and `--jobs` for the batch size.
 
 - One small VM stays attached. It runs for 12 busy seconds and spends the rest of the gap at the CPU floor.
-- [Lite](https://getfloo.com/docs/guides/sandboxes#where-should-a-model-calling-agent-run-its-tests) runs for two busy seconds. Its 512 MiB stays on RAM standby through both tests and the remainder of the wait. The child bills ten busy seconds plus up to five warm seconds. Allow capacity for both.
+- [Lite](https://getfloo.com/docs/guides/coding-agent-sandbox-setup#where-should-a-model-calling-agent-run-its-tests) runs for two busy seconds. Its 512 MiB stays on RAM standby through both tests and the remainder of the wait. The child bills ten busy seconds plus up to five warm seconds. Allow capacity for both.
 
 At a 50-second gap the combined VM uses 0.425000 credits. Lite adds 0.150000 to the child’s 0.171875 for 0.321875 credits. At 17 seconds both use 0.253125 credits. This threshold changes with memory, CPU, warm time and startup overhead.
 
