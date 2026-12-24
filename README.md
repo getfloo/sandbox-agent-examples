@@ -49,3 +49,5 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 ## Long jobs and file errors
 
 [Restart an interrupted export](benchmarks/long-job/) without accepting a partial file. Check three Python SDK errors offline and price a 30-minute wait.
+
+[Race two coordinators while the first worker stays alive](benchmarks/long-job/#what-if-the-original-worker-is-still-alive). Check ownership before publishing and replay a lost acknowledgment.
