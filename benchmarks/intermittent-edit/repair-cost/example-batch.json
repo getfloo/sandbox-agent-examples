@@ -1,0 +1,12 @@
+{
+  "exclusive_window": true,
+  "start": "2026-12-10T10:00:00Z",
+  "end": "2026-12-10T11:00:00Z",
+  "workers": ["sb-worker"],
+  "attempts": [
+    {"sandbox_id": "sb-first", "task": "tax", "accepted": false},
+    {"sandbox_id": "sb-retry", "task": "tax", "accepted": true},
+    {"sandbox_id": "sb-second", "task": "shipping", "accepted": true},
+    {"sandbox_id": "sb-failed", "task": "discount", "accepted": false}
+  ]
+}
