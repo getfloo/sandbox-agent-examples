@@ -183,7 +183,7 @@ Assume one busy vCPU, 512 MiB of billed memory, one busy second of setup per sta
 Each provider uses the same seconds. The calculator prints gross compute per batch and per verified score before included usage or subscription fees.
 
 - [Floo](https://getfloo.com/pricing#pricing-schedule) uses (0.045 + 0.5 × 0.015) / 3,600 credits per second.
-- [Modal Sandboxes](https://modal.com/pricing) use $0.00003942 + 0.5 × $0.00000667 per second. Set requests explicitly and [check peak usage](https://modal.com/docs/guide/sandbox-resources).
+- [Modal Sandboxes](https://modal.com/pricing) use 0.5 × $0.00003942 + 0.5 × $0.00000667 per second. [One physical core equals two vCPUs](https://modal.com/docs/guide/sandbox-resources). Request 0.5 cores and 512 MiB and assume no burst above either request.
 - [E2B](https://e2b.dev/pricing) uses $0.000014 + $0.00000225 per running second. Use an explicit one-vCPU template.
 
 For a hosted comparison fix the image, input, worker count and region. Publish actual allocation, retries, result hashes, wall time, cleanup and settled compute, storage and orchestration charges. Keep request limits and plan floors separate. Divide by accepted scores. A missing score means the batch is incomplete. These inputs differ from the earlier hosted aggregation benchmark.
@@ -248,3 +248,54 @@ For 1,000 final scores, assume 1,010 complete attempts including ten retries bef
 Modeled [Floo credits](https://getfloo.com/pricing#pricing-schedule) per final score. Count one incremental archive copy, 1,000 writes and 1,010 reads on the regrade path. Assume regeneration needs no retention. Both omit initial execution, scratch space, extra requests, startup, app, database, transfer, model and plan costs. If you already keep the archive, remove that shared cost. A fresh stochastic sample cannot stand in for the original evidence.
 
 > Agent prompt: Run the replay. Identify the publication transaction, explain why a delayed duplicate still needs a read reference and show which output size changes the cheaper choice.
+
+## What did each customer job cost after a grader crashed?
+
+Run from the repository root with Python 3.10 or later. The [ledger](grader_ledger.py) uses temporary files, SQLite and a local child process. No credentials or provider calls.
+
+```bash
+python3 benchmarks/cpu-rollouts/grader_ledger.py
+python3 -m unittest discover -s benchmarks/cpu-rollouts -p test_grader_ledger.py -v
+```
+
+Expect eight passing tests and these lines.
+
+```text
+PASS 4 attempts, 3 jobs, 2 accepted, 1 crashed reader recovered
+attributed 0.00527500 + unallocated 0.00104375 = 0.00631875
+per accepted job: attributed 0.00263750, org 0.00315938
+```
+
+Customer A's grader saves nine scores. A local child registers a read reference and exits with code 23 before grading episode 9. Its parent checks that exact child handle before removing the matching reference. A live child keeps its pin. The pending revision still blocks cleanup. The retry grades episode 9 and publishes one complete scorecard. A scorecard with a valid zero counts as a completed job. Customer B's two outcomes are synthetic inputs.
+
+A lost network connection cannot prove a remote worker exited. This local check assumes a surviving parent and no delegated work. Leave uncertain readers in place until the coordinator can confirm termination.
+
+### Reconcile once per window
+
+The synthetic input mirrors selected [Floo CLI billing fields](https://getfloo.com/docs/cli/billing#sandboxes), with decimal strings for reproducibility. Every amount below is modeled. No measured process duration feeds the ledger.
+
+| Customer and job | Outcomes | Test VM credits | Allocated Lite credits |
+|---|---|---:|---:|
+| A / suite | Crash, then pass | 0.00181250 | 0.00082500 |
+| B / suite | Pass | 0.00090625 | 0.00041250 |
+| B / lint | Failed | 0.00090625 | 0.00041250 |
+
+The app assigns one sandbox ID per attempt. Its trusted coordinator does equal work for each attempt, so each takes one quarter of the shared worker total. This allocation is an app policy. The 32 MiB-month of shared workspace files stays unallocated. The org figure includes this storage and the terminal failure, divided by two completed jobs. Keep the subscription separate.
+
+For your own data, adapt the window, ID map, coordinator ID and allocation rule in a private copy. Use an unfiltered org export, parse money with decimal precision and investigate any unmatched amount before assigning it. Recompute the window if a later export changes. Never add two snapshots of the same window. Keep real reports out of this repository.
+
+### Compare the same four test attempts
+
+Assume 60 busy seconds at one vCPU and 512 MiB plus six attached idle seconds each. All four attempts consume the full interval. This fixes time and memory across providers and assumes equal throughput. No startup, bursts, storage, plan allowances, coordinator, transfer or inference are in the VM comparison.
+
+| Test VMs only | Pricing calculation | Gross usage |
+|---|---|---:|
+| [Floo](https://getfloo.com/pricing#pricing-schedule) | (240 × 0.0525 + 24 × 0.01875) / 3600 | 0.003625 credits |
+| [E2B](https://e2b.dev/pricing) | 264 × (0.000014 + 0.00000225) | $0.004290 |
+| [Modal](https://modal.com/pricing) | 264 × (0.5 × 0.00003942 + 0.5 × 0.00000667) | $0.00608388 |
+
+Request one vCPU on E2B. On [Modal](https://modal.com/docs/guide/sandbox-resources) request 0.5 physical cores and 512 MiB. The higher of usage or request applies per resource. Floo's small VM can use one vCPU and holds 0.25 while idle. This is a rate comparison, not a speed test or invoice.
+
+The extended Floo scenario assumes a trusted 512 MiB Lite coordinator uses one full vCPU for 24 seconds and spends 624 seconds on RAM standby, including 264 seconds of serial test attempts and 360 seconds of waits. Its cost is (24 × 0.0525 + 624 × 0.0075) / 3600. Assume the test VMs stay detached for those waits. Keeping one small test VM attached at the CPU floor for 360 more seconds would add 0.001875 credits with the same coordinator. File reads that require disk or a running background process can change this calculation.
+
+> Agent prompt: Trace the crashed attempt through recovery. Reconcile the ledger, explain why the file cost stays separate and recompute the provider comparison using the same VM shape.

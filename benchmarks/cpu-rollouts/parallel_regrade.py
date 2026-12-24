@@ -67,8 +67,8 @@ def missing(root):
             SELECT episode FROM scores WHERE grader=? ORDER BY episode""", (NEW,))]
 
 
-def stage(root, episode, after_pin=lambda: None):
-    token = uuid4().hex
+def stage(root, episode, after_pin=lambda: None, *, reader_token=None):
+    token = reader_token or uuid4().hex
     with write(root) as db:
         if not db.execute("SELECT 1 FROM batch WHERE pending AND NOT retired").fetchone():
             raise ValueError("batch unavailable")

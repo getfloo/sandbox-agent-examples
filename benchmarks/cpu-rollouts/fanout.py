@@ -53,7 +53,7 @@ def estimate(width, lose):
     seconds = attempts * (1 + 30 * width)
     return dict(starts=attempts, seconds=seconds,
                 floo=seconds * (.045 + .5 * .015) / 3600,
-                modal=seconds * (.00003942 + .5 * .00000667),
+                modal=seconds * (.5 * .00003942 + .5 * .00000667),
                 e2b=seconds * (.000014 + .00000225))
 
 
