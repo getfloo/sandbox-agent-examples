@@ -19,7 +19,7 @@ Expect `PASS attempted=[0, 1] resumed=[1] repeated=[] accepted=2`, three passing
 ## What the checks prove
 
 - [Recovery](recover.py) uses files of 8,388,608 and 8,388,609 bytes. Both are local files. Each receipt contains a part number, byte count and SHA-256. The parent compares each receipt with its trusted input before renaming it. The collector directory survives worker exit. A second replay has nothing left to compute. A receipt from the wrong part fails.
-- [Client errors](sdk_paths.py) uses the real Python SDK filesystem wrapper with an in-memory session. It round-trips text, rejects a relative write path and translates simulated missing-file and directory errors. This tests client behavior only. For hosted file routing see [which calls need a machine](https://getfloo.com/docs/guides/sandboxes#which-calls-need-a-machine).
+- [Client errors](sdk_paths.py) uses the real Python SDK filesystem wrapper with an in-memory session. It round-trips text, rejects a relative write path and translates simulated missing-file and directory errors. This tests client behavior only. For hosted file routing see [which calls need a machine](https://getfloo.com/docs/guides/sandbox-files#which-calls-need-a-machine).
 - The parent waits for process exit before reassigning work. This single-coordinator test does not simulate a network partition, concurrent ownership, durable cloud storage or a security boundary. On a real service, wait for confirmed ownership, validate the input version and keep receipts outside disposable workers.
 
 ## Model the wait

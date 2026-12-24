@@ -39,7 +39,7 @@ Include startup in the active duration if you have measured it. The defaults ass
 
 ## Is a shorter warm window cheaper between tests?
 
-Run these commands from the checkout root. Compare two full-CPU tests of 30 seconds each with a 60-second gap. A small VM uses 0.0525 credits per full-CPU hour and 0.01875 per idle hour at the [published floor](https://getfloo.com/docs/guides/sandboxes#pricing).
+Run these commands from the checkout root. Compare two full-CPU tests of 30 seconds each with a 60-second gap. A small VM uses 0.0525 credits per full-CPU hour and 0.01875 per idle hour at the [published floor](https://getfloo.com/docs/guides/sandbox-sizes#pricing).
 
 ```sh
 python3 benchmarks/burst-queue/gap.py
@@ -199,6 +199,6 @@ retry: 7 only; final: 10/10 accepted; total: 355; 11 creates, 11 terminations
 - **During execution.** The mock answers SDK calls and runs only the fixed Python arithmetic in a temporary directory with an empty environment. It allows at most three open handles in the example. Processes run sequentially. This gives no startup or parallel speed measurement. Never pass user code to the local subprocess.
 - **After execution.** The caller checks the task number, exact total and exit status and keeps the answer key outside the job input. A primary key prevents duplicate grades. Only a pure calculation can retry this way. Reconcile external writes separately.
 
-The ledger assumes one fixed batch and one dispatcher. For a deployed app, authenticate the caller, key results by owner, batch, revision and task, and use [shared Postgres and a worker lease](https://getfloo.com/docs/guides/send-http-tasks-to-a-python-worker). Use [one sandbox per customer job](https://getfloo.com/docs/guides/sandboxes#how-do-i-run-code-submitted-by-a-customer) and set a deadline for the whole batch.
+The ledger assumes one fixed batch and one dispatcher. For a deployed app, authenticate the caller, key results by owner, batch, revision and task, and use [shared Postgres and a worker lease](https://getfloo.com/docs/guides/send-http-tasks-to-a-python-worker). Use [one sandbox per customer job](https://getfloo.com/docs/guides/sandbox-network#how-do-i-run-code-submitted-by-a-customer) and set a deadline for the whole batch.
 
 > Agent prompt: Run the example and seven tests. Trace which fields the SDK sends, why task 7 is the only retry and which protections require a real hosted check.
