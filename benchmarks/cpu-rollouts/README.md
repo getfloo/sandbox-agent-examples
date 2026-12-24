@@ -372,3 +372,20 @@ Inspect the policy, grade and completion tables in `batch-evidence/batch.db`. Th
 The last two lines model a separate 100-episode workload in credits at [Floo rates](https://getfloo.com/pricing#pricing-schedule). Each row compares repeating all episodes, checking 100 separate objects and checking one prebuilt status manifest. Each check strategy uses ten full CPU seconds total on a 512 MiB worker. Each attempted episode uses one second at one vCPU and the stated warm time at 0.25 vCPU with 512 MiB throughout. Count only these resources and Storage reads. Exclude manifest creation, retention, transfers, startup, coordination, other services and plan fees. Use a trusted manifest for one specific policy generation and validate again at commit. The replay makes no hosted calls and measures no provider timings.
 
 Agent prompt: Show why four distinct IDs across both policies give the wrong completion. Find the first hit count at which one manifest beats repeating, then change the warm interval.
+
+## What if a status lookup returns only some grades?
+
+Use Python 3.10+ from the repository root.
+
+```bash
+python3 benchmarks/cpu-rollouts/status_reads.py
+python3 -m unittest discover -s benchmarks/cpu-rollouts -p test_status_reads.py -v
+```
+
+The local fake reader returns grades 9 and 6 out of order. Only 7 and 8 need a second read. Episode 6 has a valid zero. The retry finds 7, leaving 8 as the only candidate to claim. A key still unprocessed at the retry limit stays unresolved. A generation change invalidates the plan.
+
+This models a reader that identifies unprocessed keys and provides one trusted generation. [BatchGetItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchGetItem.html) illustrates partial, unordered replies. The application supplies the generation check. No service is called.
+
+The separate [Floo Storage calculation](https://getfloo.com/pricing#pricing-schedule) replaces 100 reads with one existing manifest. The difference is 0.000066132 credits before writes. Seven additional writes leave 0.000007682 credits saved. Eight cost 0.000000668 credits more than separate reads. Count only extra writes per check. Include preparation, storage, transfer and any extra compute in your own estimate.
+
+Agent prompt: Exhaust the read retry budget and show which IDs must wait. Recalculate the write threshold when several checks share the same manifest.
