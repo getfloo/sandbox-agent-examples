@@ -26,6 +26,8 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 [Compare 24 individual evaluations with six groups of four](benchmarks/cpu-rollouts/#how-many-cpu-evaluations-should-share-one-start) after one lost response.
 
+[Replay one lost CPU result with three checkpoint intervals](benchmarks/cpu-rollouts/#how-often-should-a-cpu-worker-save-its-scores). Recover only missing scores and price repeated work.
+
 ## Approval after a spreadsheet reconciliation
 
 [Recover an approved report without a duplicate delivery](benchmarks/approval-recovery/). Run a local CSV comparison, stop after a mock destination saves the report, and restart in a fresh Python process. Check that an edited report and a different user's delivery request both fail.

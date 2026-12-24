@@ -189,3 +189,29 @@ Each provider uses the same seconds. The calculator prints gross compute per bat
 For a hosted comparison fix the image, input, worker count and region. Publish actual allocation, retries, result hashes, wall time, cleanup and settled compute, storage and orchestration charges. Keep request limits and plan floors separate. Divide by accepted scores. A missing score means the batch is incomplete. These inputs differ from the earlier hosted aggregation benchmark.
 
 > Agent prompt: Run both layouts locally, verify the one shared digest and show why losing a single response reverses the cheaper layout. Do not provision a sandbox.
+
+## How often should a CPU worker save its scores?
+
+Start six groups of four. Save after every score, pair or full group. In the failure case the worker finishes task 7 and loses the pending response. A new worker reads its assignment from the collector and computes only the missing IDs.
+
+Use Python 3.10 or later in a fresh checkout. From the repository root run
+
+```bash
+python3 benchmarks/cpu-rollouts/checkpoints.py
+python3 benchmarks/cpu-rollouts/checkpoints.py --checkpoint-ms 2500
+python3 -m unittest discover -s benchmarks/cpu-rollouts -p test_checkpoints.py -v
+```
+
+Expect `PASS 24 verified scores in each ledger` and the same digest as [the original fan-out](fanout.py). [The collector](checkpoints.py) verifies each group against integer division, commits to SQLite outside the worker directory and acknowledges before the next score. It reopens the database and verifies saved values before every attempt. [Tests](test_checkpoints.py) reject bad scores, roll back an overlapping insert and detect a damaged ledger.
+
+| Save every | Repeated IDs | Scores computed | Checkpoints attempted | Modeled seconds with one loss |
+|---|---|---:|---:|---:|
+| 1 | 7 | 25 | 25 | 782 |
+| 2 | 6, 7 | 26 | 13 | 800 |
+| 4 | 4, 5, 6, 7 | 28 | 7 | 854 |
+
+The model charges one busy second per start, 30 per evaluation and one per attempted checkpoint, including the lost one. The second command sets that last cost to 2.5 seconds. With one loss the first two strategies tie at 819.5 seconds. With no loss and one second per save, saving every four costs 732 seconds versus 750 after each score.
+
+Multiply total busy seconds by 0.0525 [Floo credits per hour](https://getfloo.com/pricing#pricing-schedule), then divide by 3,600 and 24 for modeled test VM credits per accepted score. Assume one full vCPU and 512 MiB, no warm tail and immediate termination. Add actual storage, coordinator, network and other charges separately. The local processes run sequentially with no provider calls. Their timings and memory use do not enter the model.
+
+> Agent prompt: Replay the loss locally. Verify the repeated IDs, explain the acknowledgment boundary and find the checkpoint price where saving pairs ties saving after every score.
