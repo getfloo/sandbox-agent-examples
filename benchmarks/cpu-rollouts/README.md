@@ -215,3 +215,36 @@ The model charges one busy second per start, 30 per evaluation and one per attem
 Multiply total busy seconds by 0.0525 [Floo credits per hour](https://getfloo.com/pricing#pricing-schedule), then divide by 3,600 and 24 for modeled test VM credits per accepted score. Assume one full vCPU and 512 MiB, no warm tail and immediate termination. Add actual storage, coordinator, network and other charges separately. The local processes run sequentially with no provider calls. Their timings and memory use do not enter the model.
 
 > Agent prompt: Replay the loss locally. Verify the repeated IDs, explain the acknowledgment boundary and find the checkpoint price where saving pairs ties saving after every score.
+
+## Can cleanup run while two workers regrade a batch?
+
+Run from the repository root with Python 3.10 or later. The [local replay](parallel_regrade.py) uses the standard library and temporary files.
+
+```bash
+python3 benchmarks/cpu-rollouts/parallel_regrade.py
+python3 -m unittest discover -s benchmarks/cpu-rollouts -p test_parallel_regrade.py -v
+```
+
+Expect `PASS 10/10 -> 9/10, two missing scores resumed, archive intact` and eight passing tests.
+
+1. Collect ten synthetic outputs once. The old grader ignores sort order. The corrected grader catches episode 7, which returned all the right numbers in reverse order.
+2. Save eight corrected grades. Replay one lost reply. Two threads on separate SQLite connections pick up episodes 8 and 9. While they hold read references, cleanup cannot remove their inputs.
+3. The public query joins against one visible grader revision. It returns 10/10 until a transaction checks the ten matching digests and switches the revision. The next query returns 9/10.
+4. Delete only the working copies once publication finishes and all readers exit. The fixture rechecks the new grades against the archive. Both grade revisions remain.
+
+The [tests](test_parallel_regrade.py) also pause a duplicate reader until after publication, race admission against retirement and reject a changed seed, altered bytes and conflicting retry. A pending revision protects the cache even between workers. If a process dies before releasing its reference, this example deliberately retains the files. Reconcile dead workers before clearing references in a service.
+
+The coordinator owns all paths and accepts only the two fixed graders for this one batch. SQLite serializes decisions. File removal is separate and retryable. This is application code with no hosted calls.
+
+### When do retained files cost more than regenerating?
+
+For 1,000 final scores, assume 1,010 complete attempts including ten retries before any result commits for those episodes. Each uses a full vCPU and 512 MiB while busy, then stays warm for five seconds. Regrading uses one second to retrieve and two to grade. Regeneration uses 30 or 118 seconds to generate and two to grade.
+
+| Retained per output for a month | Regrade | Regenerate in 32 seconds | Regenerate in 120 seconds |
+|---|---:|---:|---:|
+| 1 MiB | 0.00011213 | 0.00049764 | 0.00179380 |
+| 16 MiB | 0.00060139 | 0.00049764 | 0.00179380 |
+
+Modeled [Floo credits](https://getfloo.com/pricing#pricing-schedule) per final score. Count one incremental archive copy, 1,000 writes and 1,010 reads on the regrade path. Assume regeneration needs no retention. Both omit initial execution, scratch space, extra requests, startup, app, database, transfer, model and plan costs. If you already keep the archive, remove that shared cost. A fresh stochastic sample cannot stand in for the original evidence.
+
+> Agent prompt: Run the replay. Identify the publication transaction, explain why a delayed duplicate still needs a read reference and show which output size changes the cheaper choice.
