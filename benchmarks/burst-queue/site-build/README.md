@@ -25,6 +25,31 @@ python3 probe.py --check after-wait
 
 The gap runs concurrently across tasks. A local wait cannot demonstrate VM detachment or billing.
 
+## What if only four builds can run at once?
+
+Run from this directory with Python 3.10 or later. [bounded.py](bounded.py) stages all ten inputs on local disk, then runs the same Python builds in waves. It simulates admission before the first command. Each admitted job holds its slot through both revisions and cleanup. The next wave waits for every close in the previous wave.
+
+```bash
+python3 bounded.py --save queued.json
+python3 -m unittest -v test_bounded test_probe
+```
+
+Expect 18 tests and 11 requests for ten jobs. Task 7 receives one explicit refusal before any command runs. The dispatcher retries that ID once in the next wave using its original workspace.
+
+| Wave | Runs | Refused |
+|---|---|---|
+| 1 | 1, 2, 3, 4 | None |
+| 2 | 5, 6, 8 | 7 |
+| 3 | 9, 10, 7 | None |
+
+Run `python3 bounded.py --no-retry --save partial.json` separately. Expect exit 1, ten requests, nine correct pages, `missing: [7]`, `all_verified_ns: null` and no unconfirmed closes. No command ran for task 7. An uncertain command reply never triggers this retry. A failed close blocks further waves and the driver attempts to close every remaining workspace.
+
+- Start the caller clock before staging. Queue time runs from all inputs ready to each accepted admission, including the wait after a refusal. The queue sample excludes jobs that never enter, so report the missing IDs beside it.
+- `edited` times include staging, queueing, both builds and byte checks. `last_close_ns` includes cleanup attempts. Check `cleanup_unconfirmed` before treating a slot as free.
+- Compare the same edited page hashes to `run.json` by task ID. The one-shot driver creates workspaces concurrently. This one stages files serially, uses fixed waves and injects a refusal. The timing difference includes all three changes.
+
+This runs local subprocesses. It does not allocate CPU or memory quotas, measure a hosted queue or establish provider billing. For a hosted comparison, record [requested and allocated sizes](https://getfloo.com/docs/guides/sandbox-limits#can-ten-builds-run-at-once), VM attachment and actual release separately.
+
 ## Check the work
 
 Each workspace receives [build.py](build.py) and a task-specific input. It builds a static table of 1,001 shipping prices. The edit moves the free-shipping threshold from 5,001 to 5,000 cents. For a $50 order, shipping changes from 599 cents to zero. Both commands print the same line for the same task.
