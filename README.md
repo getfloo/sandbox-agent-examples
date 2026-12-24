@@ -20,6 +20,8 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 [Query a real language server](benchmarks/editor-recovery/) after the HTTP client disconnects, after clangd restarts and after a worker exits with an unfinished job.
 
+[Reconcile a conflicting draft in two Git clones](benchmarks/intermittent-edit/#what-if-another-agent-edited-my-file-while-i-was-offline) and count file paths separately from payload bytes.
+
 ## Browser evidence
 
 [Verify a screenshot and its Playwright trace](benchmarks/browser-evidence/) after the browser closes. Hide partial transfers and reject artifacts from older attempts.
