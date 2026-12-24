@@ -131,3 +131,16 @@ North and south both use `correction-7` for revision 2 of `week-7`. Even the rep
 Inspect `correction-evidence/corrections.db`. The local transaction checks the current grant and records one outbox row per owner. A real app must authenticate the actor, protect the ledger and check access again before sending. This fixture stops at the queue. It assumes the prior delivery was resolved. Hold unknown previous outcomes until reconciliation.
 
 Agent prompt: Compare both snapshots and identify why the same correction ID cannot transfer the north approval to south. Change the revision and show that a new action needs a fresh approval.
+
+## What if approval is withdrawn after queueing?
+
+From the repository root, use Python 3.10+ with SQLite and a fresh output directory.
+
+```bash
+python3 benchmarks/approval-recovery/queued.py --save queue-evidence
+python3 -m unittest discover -s benchmarks/approval-recovery -p test_queued.py -v
+```
+
+Expect `2 queued, north revoked, south admitted once, 0 external sends`. Inspect the outbox and decisions tables in `queue-evidence/queue.db`. The reviewer's withdrawal and dispatcher admission compete for one decision per owner and action. Only a fresh admission can authorize the next step. A late withdrawal returns the existing decision. The fixture stops there. An external destination still needs a stable idempotency key and receipt reconciliation.
+
+Agent prompt: Race the two transactions. Show that a decision for one owner cannot block another owner with the same action ID.

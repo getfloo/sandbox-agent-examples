@@ -118,3 +118,21 @@ The separate [Floo rate model](https://getfloo.com/pricing#pricing-schedule) ass
 The first row assumes that source already exists. Include the cost of keeping it, the app, database, extra requests, transfer, startup, workspace and plan before choosing a strategy. The fixture uses tiny CSVs and does not measure provider usage.
 
 > Agent prompt: Run the tests. Identify the two competing database decisions, then show why a stale cleanup plan and a changed file each prevent removal.
+
+## What does one five-minute job each night cost?
+
+Use Python 3.10+ from the repository root. The calculator runs offline.
+
+```bash
+python3 benchmarks/long-job/nightly.py
+python3 benchmarks/long-job/nightly.py --failed-seconds 300 --warm-seconds 155
+python3 -m unittest discover -s benchmarks/long-job -p test_nightly.py -v
+```
+
+Thirty 300-second runs at one full vCPU and 512 MiB use 0.131250000 credits. The second command adds one failed attempt and five warm seconds after each of 31 attempts. Expect 0.136432292 credits total and 0.004547743 per completed job. Use billed durations, including setup. The example assumes no other billable intervals.
+
+Set `--nights` to the number of successes and `--seconds` to the billed duration per success. All other flags take totals for the period. Use `--standby-seconds` for 512 MiB in RAM, `--paused-seconds` for 512 MiB on disk and `--workspace-mib-hours` for retained files. Enter a given machine second once. A detached regular VM adds no compute. At [Floo rates](https://getfloo.com/pricing#pricing-schedule), a GiB-month uses 730 hours. Budget plan fees, scheduling, other worker time, transfers, requests and model calls separately.
+
+The independent hour compares two full vCPUs throughout (120 vCPU-minutes), two for ten minutes and 0.5 for fifty (45), and a 0.25 vCPU Lite worker for an hour plus two vCPUs for ten minutes (35). The VM has 2 GiB and Lite has 512 MiB. The split requires both slots. These are resource assumptions, with no extra warm time. No benchmark established equivalent output or speed.
+
+Agent prompt: Reconcile the per-success total. Compare the split with the idle floor and explain why a CPU ratio cannot predict an invoice.
