@@ -10,6 +10,8 @@ python3 benchmarks/intermittent-edit/replay.py
 
 Python 3 and Git are required. The local run takes about one minute, needs no credentials, and emits JSON lines. It reproduces a failing test, rejects a wrong patch, edits the saved workspace after an idle interval, and verifies the final patch again in a clean directory.
 
+[Check two short Python tests and a model wait](benchmarks/intermittent-edit/TWO-BURSTS.md). Compare default and tuned idle timers and find when a separate worker uses less compute.
+
 For a five-minute session with 85% wait time, use the [1,000-session review protocol](benchmarks/intermittent-edit/REVIEW.md).
 
 [Protocol and fixture](benchmarks/intermittent-edit/) · [Raw local events](benchmarks/intermittent-edit/artifacts/local/events.jsonl) · [Artifact contract](benchmarks/intermittent-edit/artifacts/README.md)
