@@ -75,3 +75,7 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 [Replay a late CSV upload](benchmarks/long-job/#can-a-late-upload-replace-an-accepted-report) and check which report the customer can download.
 
 [Resume a two-part CI upload](benchmarks/long-job/#can-cleanup-race-an-interrupted-upload) and race cleanup against publication.
+
+## Check a failed command and verify complete test output
+
+[Run the local command replay](benchmarks/command-result/). Catch a misleading PASS line, a timeout, a missing reply and a changed byte outside the returned log tail.
