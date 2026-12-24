@@ -254,7 +254,10 @@ class Recovery(unittest.IsolatedAsyncioTestCase):
             model=ScriptedModel([[assistant_message("Done")]]),
         )
         config = RunConfig(
-            tracing_disabled=True, sandbox=SandboxRunConfig(client=self.client)
+            tracing_disabled=True,
+            sandbox=SandboxRunConfig(
+                client=self.client, snapshot=LocalSnapshotSpec(base_path=self.root)
+            ),
         )
         await Runner.run(agent, "Finish", run_config=config)
         self.assertEqual(self.backend.allocations, 1)
