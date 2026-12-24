@@ -90,3 +90,35 @@ The larger row is arithmetic only. 500,000 files need 1,954 group directories, t
 For a provider trial, specify the exact filesystem and initial image, record free blocks and inodes before and after, write in batches, stop on the first error, then reopen and verify the entire manifest after an idle cycle. Record attached time during reads. Distinguish an image build failure from a write to the sandbox disk or a mounted volume.
 
 > Agent prompt: Explain why a matching filename and passing tests cannot authorize a stale update. Run the race test and show which commit survives. Then calculate the path count for 500,000 files without creating that tree.
+
+## What if another agent renamed or deleted my file?
+
+Run from the repository root with Git 2.28 or later, Python 3.10 or later and local symbolic link support. This uses disposable Git repositories on your machine.
+
+```bash
+python3 benchmarks/intermittent-edit/paths.py
+python3 -m unittest discover -s benchmarks/intermittent-edit -p test_paths.py -v
+```
+
+Expect ten passing tests and these two lines.
+
+```text
+PASS approved move invoice.py -> fees.py, totals 3 13 33, old path absent
+PASS deletion respected, draft retained, target unchanged
+```
+
+[The replay](paths.py) holds the draft outside both working trees. The first agent adds a fee to `invoice.py`. A second agent changes the branch while the first is offline.
+
+| What the branch contains now | Action |
+|---|---|
+| One exact move to the expected regular file `fees.py` | Suggest the destination for review. Git can infer a rename, but cannot tell whether the files represent the same business rule. |
+| No replacement | Keep the draft separately. Leave the deleted path absent. |
+| Two identical copies, an edited destination, a link, an additional change or a new file under the old name | Hold for review. Leave every branch file unchanged. |
+
+The fixture explicitly approves one known move. A trusted coordinator binds that decision to the original commit, current tip, both paths and draft digest. The replay checks them again, applies the fee in a separate clone and verifies that the diff changes only `fees.py`. A fresh checkout must return 3, 13 and 33 for quantities 0, 1 and 3.
+
+[Git rename detection](https://git-scm.com/docs/git-diff) compares snapshots. Even a perfect match can represent a deletion and unrelated addition. The example tests a fixed, reviewed destination and synthetic bytes only. A real app must authenticate the reviewer and persist that decision outside the coding agent's control. The final [conditional ref update](https://git-scm.com/docs/git-update-ref) refuses a newer target even if the clean test already passed.
+
+The saved draft lives only until this temporary fixture ends. In an app, save and verify a versioned copy outside the expiring sandbox before disconnect. This replay measures no hosted persistence or billing.
+
+> Agent prompt: Run the rename and deletion cases. Explain why a byte-identical candidate still needs review. Show the assertion that keeps the newer target when the destination changes after tests.
