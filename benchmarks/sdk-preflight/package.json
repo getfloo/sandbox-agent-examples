@@ -1,0 +1,9 @@
+{
+  "name": "sandbox-sdk-preflight",
+  "private": true,
+  "engines": {"node": ">=22.19.0"},
+  "dependencies": {
+    "before-open": "npm:floo-sandbox@0.7.10",
+    "floo-sandbox": "0.7.15"
+  }
+}
