@@ -1,0 +1,13 @@
+import floo_sandbox as floo
+
+app = floo.App.lookup("agent-demo", create_if_missing=True)
+sb = floo.Sandbox.create(app=app, timeout=600)
+try:
+    sb.filesystem.write_text("print(6 * 7)\n", "/work/answer.py")
+    run = sb.exec("python3", "/work/answer.py", timeout=30)
+    output, code = run.stdout.read().strip(), run.wait()
+    if code != 0 or output != "42":
+        raise RuntimeError(f"exit {code}, got {output!r}")
+finally:
+    sb.terminate()
+print(output)

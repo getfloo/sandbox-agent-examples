@@ -12,6 +12,26 @@ bash benchmarks/sdk-preflight/run.sh
 
 Setup downloads any missing packages and Python 3.12. The script uses temporary directories, a wheel hash list and an npm lockfile. It leaves the project's installed versions alone. The checks use in-memory file transports and local interpreters. They need no credentials and send no requests to Floo.
 
+## Does my first command clean up after a failure?
+
+Run the [first command](https://getfloo.com/docs/guides/sandboxes#create-a-sandbox) locally with the same tools. Only the wrapper substitutes a test transport. Running the snippets on their own with a real key uses hosted compute.
+
+```bash
+bash benchmarks/sdk-preflight/first.sh
+```
+
+Expect one Python test with eight cases and seven Node checks ending in `Node cleanup OK`. The Python 0.5.5 and Node 0.7.15 clients send a synthetic org ID, request a 600-second lifetime, write the file, then request 30 seconds for its command. Both checks run the fixed file locally. The harness supplies synthetic replies, including the timeout.
+
+| Reply | What the caller accepts |
+|---|---|
+| Exit 0 and output 42 | Print 42 after termination succeeds. |
+| Wrong output, exit 7 despite printing 42, command timeout (exit -1), or failed write | Attempt termination once and report failure. |
+| Termination failed | Report failure even if the program passed. Closing the Node client only releases connections. |
+| Create failed before returning a handle | No termination request. Node still closes the client. |
+| Python received an ID but lost the session response before returning the handle | The caller cannot terminate by handle. Check the org’s [running Agent Computers](https://getfloo.com/docs/cli/sandboxes#list) before retrying. |
+
+These cases check client behavior. They do not verify remote deletion, plan capacity or charges. Ask your agent to identify which failures need reconciliation before a retry.
+
 ## Diagnose the failure
 
 | Case | Expected result | Next action |
