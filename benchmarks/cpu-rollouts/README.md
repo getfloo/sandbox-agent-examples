@@ -350,3 +350,25 @@ The separate model uses [published rates](https://getfloo.com/pricing#pricing-sc
 Use the smaller modeled amount only for safe, repeatable work. Never replay a mutation just because its receipt is missing. Local seconds, VM performance and concurrency were not measured.
 
 Agent prompt: Compare the number of unique outcomes with the number of executions. Test one fewer hit than the first saving for both warm intervals. Explain why a zero remains a completed episode.
+
+## Can two partial policies complete one batch?
+
+From the repository root, use Python 3.10+ with SQLite and a new output directory.
+
+```bash
+python3 benchmarks/cpu-rollouts/batch_generation.py --save batch-evidence
+python3 -m unittest discover -s benchmarks/cpu-rollouts -p test_batch_generation.py -v
+```
+
+```text
+4 distinct IDs across policies, 2/4 current, missing 6 and 7, no completion
+generation 2 complete once, 4/4 current, reward 4
+warm=0s hits=11 repeat=0.001458333 100 reads=0.001510550 1 read=0.001444418
+warm=5s hits=4 repeat=0.004062500 100 reads=0.004112633 1 read=0.004046501
+```
+
+Inspect the policy, grade and completion tables in `batch-evidence/batch.db`. The local controller retains two old zero scores. Its fixed episode list, seed and grader apply to every generation. A new policy needs its own four grades. Every submission rechecks its assignment inside the transaction that can complete the batch. Tests race two final submissions and abort a completion insert to check rollback. This assumes trusted local actors and one SQLite database per run.
+
+The last two lines model a separate 100-episode workload in credits at [Floo rates](https://getfloo.com/pricing#pricing-schedule). Each row compares repeating all episodes, checking 100 separate objects and checking one prebuilt status manifest. Each check strategy uses ten full CPU seconds total on a 512 MiB worker. Each attempted episode uses one second at one vCPU and the stated warm time at 0.25 vCPU with 512 MiB throughout. Count only these resources and Storage reads. Exclude manifest creation, retention, transfers, startup, coordination, other services and plan fees. Use a trusted manifest for one specific policy generation and validate again at commit. The replay makes no hosted calls and measures no provider timings.
+
+Agent prompt: Show why four distinct IDs across both policies give the wrong completion. Find the first hit count at which one manifest beats repeating, then change the warm interval.
