@@ -91,6 +91,8 @@ The model assumes immediate starts and a full vCPU during execution. Use measure
 
 > Agent prompt: vary the deadline while holding the test work fixed. Show when Pro stops fitting and why the test VM credits stay constant.
 
+[Time ten static builds and verify the edited pages](site-build/). The caller checks the actual HTML and withholds the bundle if one process returns stale bytes.
+
 ## How long until all 100 Python results are correct?
 
 From the repository root, use Python 3.10 or later. The first two commands simulate a burst. The third runs the CPU workload locally in 100 fresh directories, four processes at a time. It can take a few minutes. No provider calls.
