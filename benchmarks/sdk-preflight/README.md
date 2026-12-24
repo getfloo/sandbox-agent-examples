@@ -20,7 +20,9 @@ Run the [first command](https://getfloo.com/docs/guides/sandboxes#create-a-sandb
 bash benchmarks/sdk-preflight/first.sh
 ```
 
-Expect one Python test with eight cases and seven Node checks ending in `Node cleanup OK`. The Python 0.5.5 and Node 0.7.15 clients send a synthetic org ID, request a 600-second lifetime, write the file, then request 30 seconds for its command. Both checks run the fixed file locally. The harness supplies synthetic replies, including the timeout.
+Expect nine Python cases across two tests and eight Node checks ending in `Node cleanup OK`. The snippets require `FLOO_SANDBOX_APP` because app names are unique across Floo. Choose an app in your org or an unused name for a new app. Both clients stop before sending a request if the name is empty. The replay supplies a different synthetic app name for each remaining case.
+
+The Python 0.5.5 and Node 0.7.15 clients send a synthetic org ID, request a 600-second lifetime, write the file, then request 30 seconds for its command. Both checks run the fixed file locally. The harness supplies synthetic replies, including the timeout.
 
 | Reply | What the caller accepts |
 |---|---|

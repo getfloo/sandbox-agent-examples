@@ -1,6 +1,10 @@
+import os
 import floo_sandbox as floo
 
-app = floo.App.lookup("agent-demo", create_if_missing=True)
+name = os.environ.get("FLOO_SANDBOX_APP")
+if not name:
+    raise ValueError("Set FLOO_SANDBOX_APP to your app name")
+app = floo.App.lookup(name, create_if_missing=True)
 sb = floo.Sandbox.create(app=app, timeout=600)
 try:
     sb.filesystem.write_text("print(6 * 7)\n", "/work/answer.py")

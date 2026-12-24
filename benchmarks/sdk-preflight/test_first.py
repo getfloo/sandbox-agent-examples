@@ -1,6 +1,7 @@
 """Exercise the published Python client. Replace the last hop before HTTP."""
 from contextlib import redirect_stdout
 from io import StringIO
+import os
 import runpy
 import subprocess
 import sys
@@ -20,7 +21,7 @@ class FirstCommand(unittest.TestCase):
         self.calls.append(op)
         args, data = carrier.unpacked(body)
         if op == "app":
-            self.assertEqual(args, {"name": "agent-demo", "create_if_missing": True})
+            self.assertEqual(args, {"name": "fixture-" + self.case, "create_if_missing": True})
             return {"app_id": "demo"}, b""
         if op == "create":
             self.assertEqual(args["app_id"], "demo")
@@ -57,7 +58,8 @@ class FirstCommand(unittest.TestCase):
     def check_case(self, case, error):
         self.case, self.calls = case, []
         stdout = StringIO()
-        with patch.object(carrier, "_asked", self.reply), redirect_stdout(stdout):
+        with (patch.object(carrier, "_asked", self.reply), redirect_stdout(stdout),
+              patch.dict(os.environ, FLOO_SANDBOX_APP="fixture-" + case)):
             if error:
                 with self.assertRaisesRegex(RuntimeError, error):
                     runpy.run_path("first.py")
@@ -73,6 +75,12 @@ class FirstCommand(unittest.TestCase):
             expected.append("terminate")
         self.assertEqual(self.calls, expected)
         self.assertEqual(stdout.getvalue(), "42\n" if case == "pass" else "")
+
+    def test_missing_name(self):
+        with patch.dict(os.environ, FLOO_SANDBOX_APP=""), patch.object(carrier, "_asked") as send:
+            with self.assertRaisesRegex(ValueError, "Set FLOO_SANDBOX_APP"):
+                runpy.run_path("first.py")
+            send.assert_not_called()
 
     def test_first_command(self):
         for case, error in {"pass": None, "create": "create failed", "write": "write failed",

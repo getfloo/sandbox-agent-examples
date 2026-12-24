@@ -10,6 +10,7 @@ const reply = (fields, bytes = Buffer.alloc(0)) =>
 const fail = (op) => new Response(op + " failed", { status: 400 });
 
 async function check(name, error) {
+  process.env.FLOO_SANDBOX_APP = name === "missing" ? "" : "fixture-" + name;
   const calls = [];
   const printed = [];
   let source;
@@ -26,7 +27,7 @@ async function check(name, error) {
     const line = body.indexOf(10);
     const args = JSON.parse(body.subarray(0, line).toString());
     if (op === "create") {
-      assert.equal(args.app_name, "agent-demo");
+      assert.equal(args.app_name, "fixture-" + name);
       assert.equal(args.timeout, 600);
       assert.match(args.dockerfile, /node:22/);
       if (name === "create") return fail(op);
@@ -56,6 +57,12 @@ async function check(name, error) {
   const run = () => import("./first.mjs?case=" + name);
   if (error) await assert.rejects(run, error);
   else await run();
+  if (name === "missing") {
+    assert.deepEqual(calls, []);
+    assert.deepEqual(printed, []);
+    log("Node missing OK");
+    return;
+  }
   const expected = ["create"];
   if (name !== "create") {
     expected.push("write");
@@ -69,7 +76,7 @@ async function check(name, error) {
 }
 
 for (const [name, error] of Object.entries({
-  pass: null, create: /create failed/, write: /write failed/,
+  missing: /Set FLOO_SANDBOX_APP/, pass: null, create: /create failed/, write: /write failed/,
   wrong: /exit 0, got 41/, nonzero: /exit 7, got 42/,
   timeout: /exit -1/, cleanup: /terminate failed/,
 })) await check(name, error);
