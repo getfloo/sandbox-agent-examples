@@ -122,3 +122,28 @@ The fixture explicitly approves one known move. A trusted coordinator binds that
 The saved draft lives only until this temporary fixture ends. In an app, save and verify a versioned copy outside the expiring sandbox before disconnect. This replay measures no hosted persistence or billing.
 
 > Agent prompt: Run the rename and deletion cases. Explain why a byte-identical candidate still needs review. Show the assertion that keeps the newer target when the destination changes after tests.
+
+## What if the source and tests moved to different directories?
+
+Run with Git 2.28 or later and Python 3.10 or later from the repository root.
+
+```bash
+python3 benchmarks/intermittent-edit/tree_move.py
+python3 -m unittest discover -s benchmarks/intermittent-edit -p test_tree_move.py -v
+```
+
+Expect five tests to pass.
+
+```text
+PASS conflict: held, new commits=0
+PASS split: held, new commits=0
+PASS lost: verified, new commits=1
+```
+
+[The two-file replay](tree_move.py) moves the fee calculation and its expected results into separate directories. It holds the entire change if another worker edited the expected results or chose a different destination. Only the exact reviewed mapping and bytes can advance the local branch. The fixture uses two fixed files in temporary repositories.
+
+The final case drops the acknowledgement after a successful conditional Git update. The coordinator reads the target commit and checks all paths, modes and contents against the approved version. A mismatch leaves the outcome unresolved. It never repeats the update.
+
+A Git ref gives this example one publication point. A mounted directory has a different contract. For a volume, write separate versions and verify every expected file before changing the application's current version. This test makes no volume calls.
+
+> Agent prompt: Change only the expected-results destination. Confirm the source is untouched. Explain how the caller verifies a lost response without issuing a second write.
