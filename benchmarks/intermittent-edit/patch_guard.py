@@ -13,13 +13,14 @@ FIXTURE = Path(__file__).resolve().parent / 'fixture'
 PATCH = (FIXTURE / 'expected.diff').read_bytes()
 
 
-def git(repo, *args, data=None):
+def git(repo, *args, data=None, raw=False):
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
     env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
     command = ['git', '-c', 'user.name=Local Example', '-c', 'user.email=example@example.test',
                '-c', 'core.hooksPath=' + os.devnull, *args]
-    return subprocess.run(command, cwd=repo, env=env, input=data, capture_output=True,
-                          check=True, timeout=15).stdout.strip()
+    output = subprocess.run(command, cwd=repo, env=env, input=data, capture_output=True,
+                            check=True, timeout=15).stdout
+    return output if raw else output.strip()
 
 
 @dataclass(frozen=True)

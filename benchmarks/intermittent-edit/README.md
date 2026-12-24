@@ -55,3 +55,38 @@ The [fixture](patch_guard.py) creates a disposable Git repository and two local 
 For parallel coding jobs, restore each attempt into a fresh checkout. If you need the latest branch, rebase and test it as a new attempt with a new record. Only the checked-in synthetic patch runs here. This is a consistency check for trusted inputs, not a security boundary for third-party code.
 
 > Agent prompt: run this example locally and explain why Git would accept the patch at both commits. Show which mismatches require a fresh review.
+
+## What if another agent edited my file while I was offline?
+
+Run from the repository root with Git 2.28 or later, Python 3.10 or later and a local filesystem supporting symbolic links. All Git operations stay in temporary local repositories. The examples need no credentials.
+
+```bash
+python3 benchmarks/intermittent-edit/branches.py
+python3 benchmarks/intermittent-edit/entries.py
+python3 -m unittest discover -s benchmarks/intermittent-edit -p test_branches.py -v
+```
+
+Expect eight passing tests and these results.
+
+```text
+PASS conflict reviewed: old 3 15 39
+PASS separate edits merged: new 3 13 33
+PASS local files=1024 paths=1030 bytes=131072
+PLAN ONLY files=500000 paths=501956 bytes=64000000
+```
+
+[Two independent clones](branches.py) start from the same commit. Agent A saves a draft that adds a flat fee of 3 to an invoice. B raises the unit price from 10 to 12 on the same line and updates the local target. A's draft stays separate. A three-way merge detects the conflict and leaves both versions intact.
+
+For this fixture a reviewer has explicitly chosen both changes. A fresh clone of the proposed commit must return 3, 15 and 39 for quantities 0, 1 and 3. In the second case B changes only the invoice label. Git merges the unrelated edits and a fresh clone must return the new label and totals of 3, 13 and 33.
+
+[Git checks the prior ref](https://git-scm.com/docs/git-update-ref) when publishing to the local bare repository. The race test advances the branch after verification. The stale update fails, keeping the other commit and A's draft. In an app, keep the base, draft digest, test oracle and authority to update the target outside the coding sandbox. Only the trusted synthetic variants run here. Local clones demonstrate separate checkouts, not security isolation.
+
+## Can a small payload contain too many paths?
+
+[The file planner](entries.py) groups 128-byte files into directories of 256 under `data/` and adds a symbolic link. The small check creates 1,024 regular files and verifies every name, byte string, file identity and the link target. Its five directories and one link bring the total to 1,030 paths.
+
+The larger row is arithmetic only. 500,000 files need 1,954 group directories, the parent and one link. That is 501,956 paths before counting a base image. The 64,000,000 payload bytes exclude filesystem metadata, allocation overhead and the rest of the repository. No hosted file capacity or price was measured.
+
+For a provider trial, specify the exact filesystem and initial image, record free blocks and inodes before and after, write in batches, stop on the first error, then reopen and verify the entire manifest after an idle cycle. Record attached time during reads. Distinguish an image build failure from a write to the sandbox disk or a mounted volume.
+
+> Agent prompt: Explain why a matching filename and passing tests cannot authorize a stale update. Run the race test and show which commit survives. Then calculate the path count for 500,000 files without creating that tree.
