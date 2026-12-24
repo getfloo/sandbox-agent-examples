@@ -134,3 +134,41 @@ Pin this commit, interpreter, region, VM size, dependency image and input snapsh
 Use one monotonic client clock. Record arrival, dispatch, provider acceptance or rejection, first command output, verified return and release separately. Verify the result against the trusted expected row outside the worker. Retain failed IDs, all billable attempt IDs and settled costs. Report nearest-rank p50, p95, maximum, denominator and final completion for each run. Publish repeated runs separately. The synthetic event stream cannot establish hosted performance.
 
 > Agent prompt: Run the cold profile with and without retries. Explain why 96 correct outputs do not qualify as completion, identify the last correct ID in a saved complete run and reconcile busy and warm seconds.
+
+## Why throttle creates when there are free slots?
+
+Run from the repository root with Python 3.10 or later. This [virtual clock](pace.py) calls no provider and reuses the 100 trusted output rows from the burst example.
+
+```bash
+python3 benchmarks/burst-queue/pace.py
+python3 -m unittest discover -s benchmarks/burst-queue -p test_pace.py -v
+```
+
+Expect 100 correct results, 100 requests, a modeled last result at 20,899 ms and nine passing tests. Run each variation separately. Incomplete batches exit 1. Append `--save example.json` to capture events in a new file.
+
+| Arguments after pace.py | Requests | Correct by 25 s | What happened |
+|---|---:|---:|---|
+| Defaults | 100 | 100 | One dispatch every 200 ms |
+| `--unpaced` | 285 | 15 | 270 definitive rejections across all requests |
+| `--slots 4` | 51 | 48 | Three late results, 49 jobs never sent |
+| `--unknown` | 100 | 99 | One create remains unresolved, no final unit cost |
+
+All jobs arrive together. The hypothetical server bucket starts with five tokens, refills continuously at five per second and holds at most five. A separate client gate holds up to 16 slots. The default client spaces requests without using an initial burst. These assumptions do not describe a particular provider's limiter.
+
+Only a known refusal before admission gets a retry. Each logical job has at most three requests. Its next eligible time is a simulated one-second Retry-After plus 0 to 100 ms of seeded jitter. Try `--unpaced --no-hint` for exponential backoff starting at 250 ms and capped at four seconds before jitter. This models integer delay-seconds only. Another limiter, SDK retry policy, seed or queue order can change the outcome.
+
+For job 4 the coordinator loses the create reply. By default the model recovers the same ID after 250 ms and starts work once. With `--unknown` it reserves that slot until the deadline and sends no replacement. A recovered ID alone cannot tell you whether a command already ran. This fixture sends the command only after recovery.
+
+The model checks each output against the fixed task row. Execution takes 1,000 ms plus the task ID. Every known VM holds its slot for another 1,000 ms. A result after the deadline still counts for usage. The [Floo estimate](https://getfloo.com/pricing#pricing-schedule) uses 0.0525 credits per busy hour and 0.01875 per warm hour for one small VM. Only confirmed pre-admission rejections have zero VM cost by assumption. Unknown work stays unresolved. Count known IDs once and reconcile actual usage separately, including controllers, plan, storage, startup, transfer and model calls.
+
+### Check the Python SDK offline
+
+With uv installed, run this from the repository root. Package setup can download Python and the pinned wheel. The check intercepts transport before any SDK request can reach a service.
+
+```bash
+uv run --no-project --python 3.12 --with floo-sandbox==0.5.5 python benchmarks/burst-queue/sdk_create.py
+```
+
+[The check](sdk_create.py) injects a 429 with Retry-After, a lost create reply followed by a successful name lookup, and a command capacity refusal. Expect one request and a generic Error for that 429 without a retry_after or headers attribute. The lost reply raises ConnectionError. Looking up the active name recovers the ID without another create. The final case raises ResourceExhaustedError. Internal transport helpers are test seams only. These observations cover the simulated inputs and SDK version shown.
+
+> Agent prompt: Compare paced and unpaced requests. Explain when a retry is allowed, identify the unresolved job and show why a late result is excluded from success while its VM remains in the ledger.

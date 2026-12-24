@@ -42,6 +42,8 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 [Verify the last correct Python result](benchmarks/burst-queue/#how-long-until-all-100-python-results-are-correct) across 100 local jobs. Compare a separate queue simulation with and without retries.
 
+[Separate create throttling from available slots](benchmarks/burst-queue/#why-throttle-creates-when-there-are-free-slots) and check how a lost reply affects retries and attribution.
+
 ## Durable coding experiments
 
 [Recover a patch decision](benchmarks/selection-journal/) after the coordinator stops. Two candidates target one base revision. Only one wins, even when both improve the validation score.
