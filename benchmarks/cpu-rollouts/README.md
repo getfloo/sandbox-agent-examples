@@ -321,3 +321,32 @@ Inspect `first.json`, `retry.json` and `run.db` in the output directory. The las
 The separate [Floo pricing](https://getfloo.com/pricing#pricing-schedule) model charges each small VM start for 30 seconds at one vCPU and 5 seconds at the 0.25 vCPU floor with 512 MiB throughout. Both cases add one 512 MiB worker for 10 seconds at one vCPU and 140 seconds on memory standby, plus 12 accepted 4 MiB outputs retained one month, each with one write and one read. CPU, memory and Storage use the same rates for both. The test uses short local processes. No hosted runtime or price was measured. Budget startup, transfer, extra files, database, model calls and subscription separately.
 
 Agent prompt: Inspect the ledger, verify the valid zero and compare the completion digest with the missing-only control. Show which duplicate submissions incurred extra modeled compute and which were only a replay of saved bytes.
+
+## What if the policy changes before the grader commits?
+
+Use Python 3.10+ with SQLite from the repository root. Use a new output directory.
+
+```bash
+python3 benchmarks/cpu-rollouts/policy_switch.py --save policy-evidence
+python3 benchmarks/cpu-rollouts/preflight_cost.py
+python3 -m unittest discover -s benchmarks/cpu-rollouts -p test_policy_switch.py -v
+```
+
+```text
+episode 7, generation 1 stale, generation 2 accepted once, reward 1
+100 grades, reward 90, repeat starts 100, check starts 90
+warm=0s repeat=0.001458333 check=0.001525133 first saving=15 hits
+warm=5s repeat=0.004062500 check=0.003868883 first saving=6 hits
+```
+
+The first replay holds a grade after the old actor returns. The controller switches the policy from descending to ascending and then releases the old grader. It verifies the generation, policy, grader, episode and seed inside the write transaction. A second switch back to the same policy still creates a new generation. Inspect the active and accepted tables in `policy-evidence/policy.db`. The fixture uses one trusted database per experiment and one episode per generation. The app must issue and protect the assignment.
+
+### What does checking first cost?
+
+The second replay precomputes ten outputs once. It compares redoing all 100 pure sorting episodes against verifying the ten saved results, including a valid zero, and running the other 90. Both paths produce identical per-episode outputs. Each local actor uses a separate temporary directory.
+
+The separate model uses [published rates](https://getfloo.com/pricing#pricing-schedule). Assume one small VM per new attempt at one vCPU and 512 MiB for one second plus the stated warm interval at the 0.25 vCPU floor. Checking adds 100 Storage reads of preexisting status records and 100 milliseconds of full CPU per record on a 512 MiB worker. Both paths must enforce uniqueness and validate outputs. Count only incremental compute and reads here. Exclude shared setup, retained data, transfers, baseline coordination, startup, other services and subscription fees.
+
+Use the smaller modeled amount only for safe, repeatable work. Never replay a mutation just because its receipt is missing. Local seconds, VM performance and concurrency were not measured.
+
+Agent prompt: Compare the number of unique outcomes with the number of executions. Test one fewer hit than the first saving for both warm intervals. Explain why a zero remains a completed episode.
