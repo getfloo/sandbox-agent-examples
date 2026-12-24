@@ -16,6 +16,10 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 **Status:** The artifact here proves the local fixture works. There are no hosted results or measured cost savings in this release. It does not reproduce the 65% figure in the launch article.
 
+## Coding agent reconnect
+
+[Query a real language server](benchmarks/editor-recovery/) after the HTTP client disconnects, after clangd restarts and after a worker exits with an unfinished job.
+
 ## Browser evidence
 
 [Verify a screenshot and its Playwright trace](benchmarks/browser-evidence/) after the browser closes. Hide partial transfers and reject artifacts from older attempts.
