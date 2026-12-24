@@ -40,6 +40,8 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 [Model a burst of 100 jobs](benchmarks/burst-queue/). Set aside worker capacity, charge for failed attempts and check when the last job finishes versus when the final VM detaches. The calculator uses synthetic durations and Floo credit rates.
 
+[Verify the last correct Python result](benchmarks/burst-queue/#how-long-until-all-100-python-results-are-correct) across 100 local jobs. Compare a separate queue simulation with and without retries.
+
 ## Durable coding experiments
 
 [Recover a patch decision](benchmarks/selection-journal/) after the coordinator stops. Two candidates target one base revision. Only one wins, even when both improve the validation score.

@@ -90,3 +90,47 @@ The [Floo schedule](https://getfloo.com/pricing) supplies subscription prices, c
 The model assumes immediate starts and a full vCPU during execution. Use measured durations and include setup before making a capacity commitment. It reserves slots without billing for other workers. Deduct other usage from available credits and budget separately for workers, storage and remote inference. No model or VM runs here.
 
 > Agent prompt: vary the deadline while holding the test work fixed. Show when Pro stops fitting and why the test VM credits stay constant.
+
+## How long until all 100 Python results are correct?
+
+From the repository root, use Python 3.10 or later. The first two commands simulate a burst. The third runs the CPU workload locally in 100 fresh directories, four processes at a time. It can take a few minutes. No provider calls.
+
+```bash
+python3 benchmarks/burst-queue/burst.py --profile cold
+python3 benchmarks/burst-queue/burst.py --profile cached
+python3 benchmarks/burst-queue/burst.py --profile local
+python3 -m unittest discover -s benchmarks/burst-queue -p test_burst.py -v
+```
+
+Expect 100 correct results in each run and eight passing tests. Append `--save events.json` to one run to save the summary and attempt records to a new file. Use a new name for each run. With `--no-retry` the simulator exits 1 with 96 correct, missing IDs 0 through 3 and `last_correct_ms: null`.
+
+### Keep the input fixed
+
+[task.py](task.py) sums 3,000 synthetic rows and runs 2,500,000 chained SHA-256 rounds per ID. The [expected outputs](expected.json) contain each ID, row count, sum and first 24 hexadecimal digest characters. The first 24 match the [affiliated Perceptron Papers archive](https://github.com/perceptron-papers/floo-sandbox-fan-out-bench-24-tasks-sequential-vs-processes-vs-spawn/blob/216ba8e010fb332476366ed05629cfe79f7b353c/results.json). The SHA-256 of the task and expected file bytes identifies this workload snapshot. It is separate from any provider image or memory snapshot.
+
+The local run launches the same interpreter with isolated Python settings and a new working directory per ID. Each worker must create a marker exclusively. Directory checks cannot establish VM isolation. Local timing includes interpreter startup and output verification. Local runs have no price or retry model.
+
+### Read the clock
+
+All 100 jobs arrive at time zero. Admission means the scheduler dispatches an attempt. In the local run that is when a launcher takes a job. Queue time covers every attempt, including a rejection. Service time covers only the successful attempts. Arrival to correct output includes the initial wait and any failed attempts and retries. Last release includes the final warm tail or local cleanup. A partial batch has no last-correct time.
+
+The [simulator](burst.py) uses 16 slots. It injects a 50 ms capacity denial, a timeout, a process failure and an incorrect digest. Each goes to the back of the queue once. A denied attempt takes no VM time in this model. Startup takes 600 ms cold or 100 ms with a cached image. Both start with clean files. Execution takes 1,000 ms plus the ID, or 3,000 ms on timeout. Every admitted VM holds its slot for another second after the result.
+
+| Simulated profile | Attempts | Arrival p50 | Arrival p95 | Last correct | Last release |
+|---|---:|---:|---:|---:|---:|
+| Cold | 104 | 9,517 ms | 17,472 ms | 17,558 ms | 18,558 ms |
+| Cached image | 104 | 7,517 ms | 13,972 ms | 14,058 ms | 15,058 ms |
+
+Percentiles use nearest rank on 100 correct IDs in each row. Both rows use invented durations. Try `--slots 48` or `--slots 64` to change admission capacity. The simulation assumes no separate creation rate limit.
+
+### Price attempts separately
+
+The cold model uses 171.755 busy and 103 warm seconds in aggregate. Assume the same times for one vCPU and 512 MiB on each provider. [Floo](https://getfloo.com/pricing) uses 0.0525 credits per busy hour and 0.01875 at the idle CPU floor. [E2B](https://e2b.dev/pricing) uses $0.00001625 per running second. [Modal](https://modal.com/docs/guide/sandbox-resources) requests 0.5 physical cores and 512 MiB with no burst, or $0.000023045 per second at the [published rates](https://modal.com/pricing). Divide the full attempt cost by correct IDs. A zero denominator returns null. Add controller, plan, storage, transfer and model charges separately.
+
+### Reproduce on a provider
+
+Pin this commit, interpreter, region, VM size, dependency image and input snapshot. Use the same client concurrency, timeout, retry budget and admission policy. Report the provider's capacity and creation rate. Separate clean starts, cached images and restored live processes. Record the origin of any prewarmed capacity and its cost.
+
+Use one monotonic client clock. Record arrival, dispatch, provider acceptance or rejection, first command output, verified return and release separately. Verify the result against the trusted expected row outside the worker. Retain failed IDs, all billable attempt IDs and settled costs. Report nearest-rank p50, p95, maximum, denominator and final completion for each run. Publish repeated runs separately. The synthetic event stream cannot establish hosted performance.
+
+> Agent prompt: Run the cold profile with and without retries. Explain why 96 correct outputs do not qualify as completion, identify the last correct ID in a saved complete run and reconcile busy and warm seconds.
