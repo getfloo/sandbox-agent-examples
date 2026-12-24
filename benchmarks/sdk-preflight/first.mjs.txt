@@ -1,0 +1,21 @@
+import { FlooClient } from "floo-sandbox";
+
+let output;
+const floo = new FlooClient();
+try {
+  const app = await floo.apps.fromName("agent-demo", { createIfMissing: true });
+  const image = floo.images.fromRegistry("node:22");
+  const sb = await floo.sandboxes.create(app, image, { timeoutMs: 600_000 });
+  try {
+    await sb.filesystem.writeText("console.log(6 * 7)\n", "/work/answer.js");
+    const run = await sb.exec(["node", "/work/answer.js"], { timeoutMs: 30_000 });
+    output = (await run.stdout.readText()).trim();
+    const code = await run.wait();
+    if (code !== 0 || output !== "42") throw new Error(`exit ${code}, got ${output}`);
+  } finally {
+    await sb.terminate();
+  }
+} finally {
+  floo.close();
+}
+console.log(output);
