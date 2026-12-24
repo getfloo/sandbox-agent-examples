@@ -1,0 +1,75 @@
+# How long until all ten agent builds return the right page?
+
+Run a clean build, edit a small input file and rebuild in each of ten workspaces. Time the first verified page and the last correct rebuild. A successful process that serves the old HTML fails the check.
+
+## Run on a laptop
+
+Use Git and Python 3.10 or later in a fresh directory. No SDK, account, package download or network call is needed after cloning.
+
+```bash
+git clone https://github.com/getfloo/sandbox-agent-examples.git
+cd sandbox-agent-examples/benchmarks/burst-queue/site-build
+python3 probe.py --bundle pages --save run.json
+python3 probe.py --check pages
+python3 -m unittest -v test_probe
+```
+
+Expect ten initial and ten edited results, empty `missing` and `cleanup_unconfirmed` lists, `PASS 10/10 edited pages` and 11 passing tests. Use fresh output names for a second run. The [driver](probe.py) refuses to overwrite an existing file or bundle directory.
+
+For a wait between builds, run this in the same folder.
+
+```bash
+python3 probe.py --gap 8 --bundle after-wait --save wait.json
+python3 probe.py --check after-wait
+```
+
+The gap runs concurrently across tasks. A local wait cannot demonstrate VM detachment or billing.
+
+## Check the work
+
+Each workspace receives [build.py](build.py) and a task-specific input. It builds a static table of 1,001 shipping prices. The edit moves the free-shipping threshold from 5,001 to 5,000 cents. For a $50 order, shipping changes from 599 cents to zero. Both commands print the same line for the same task.
+
+The caller checks exit code, stdout, task identity and every byte of each page against a separate reference. It rereads the original input before writing the edit. A stale page, swapped ID or changed input fails the attempt. The bundle contains the verified bytes fetched from the workspaces. It is written only after all ten results pass and all ten close calls return successfully.
+
+| SHA-256, UTF-8 with LF | Value |
+|---|---|
+| build.py | `2a75012f82469a34d2e272600eb7bd8736c1d3479980dcde92c09cbae0b67637` |
+| pages/task-7.html | `8c5b3ec09458cb79b6ca2c010d67d34b06b26b8e32a345745697d91315eede8b` |
+
+Run `python3 -m unittest -v test_probe.TestBuild.test_incomplete_batch_withholds_bundle` to inject a stale task 7. The [test suite](test_probe.py) also covers admission failure, cleanup failure, duplicate IDs and invalid clocks.
+
+## Read the timing file
+
+One monotonic clock starts when ten client threads reach a barrier. Each task gets one attempt. All nanoseconds in the rows are offsets from this common start.
+
+| Field | Endpoint |
+|---|---|
+| `dispatch_ns`, `created_ns` | Client dispatch and workspace handle returned |
+| `first_valid_ns` | Initial source transferred, build completed, page returned and verified |
+| `edit_start_ns`, `edit_end_ns` | Start of the source read and end of the edited file write |
+| `verified_ns` | Edited page returned and verified |
+| `finished_ns` | End of the attempt including cleanup |
+
+The summary’s `initial.first_ns` is time to the first correct original page. `edited.first_ns` is time to the first correct revision. Each distribution uses its own successful sample count. With ten successes the nearest-rank p95 is the maximum. `all_verified_ns` is null if any edited result is missing. Keep cleanup failures separate even when all pages pass. An exception before the factory returns leaves cleanup unconfirmed.
+
+[AIMultiple](https://aimultiple.com/ai-agent-sandbox) clocks creation through one echo for startup. Its build downloads Node.js and marked, installs dependencies, builds and runs tests. This smaller Python probe includes caller-side transfer and verification. Do not place its timings in either table.
+
+## Run the same driver with a different workspace
+
+Only the local adapter is included. For a separately authorized evaluation, import `probe.run(factory, label="provider-config", gap=8)` from this directory. The callable receives an integer task ID and returns one new handle per call. Implement these four synchronous methods in your adapter.
+
+| Method | Contract |
+|---|---|
+| `write(name, data)` | Write exact bytes under the job’s workspace. Use the provider file API, including for the edit. |
+| `read(name)` | Return bytes from that same workspace. Cap input and output reads at 128 KiB for this fixture. |
+| `build()` | Run `python3 -I build.py` there with a 15-second command deadline. Return `(exit_code, stdout_bytes)`. |
+| `close()` | End the workspace and verify release. Raise on unconfirmed cleanup. |
+
+The factory owns cleanup if creation fails before it returns a handle. Bound every API call and set a provider lifetime longer than the two command deadlines, setup, edit, gap and cleanup. Preserve failed attempts. Do not log credentials or include private identifiers in shared results. The local CLI exits nonzero on a missing result or unconfirmed cleanup. An adapter caller must check both lists in the returned dictionary.
+
+- Pin the commit, Python, SDK, region, image, input and concurrency. Record requested and allocated resources separately. On [Floo](https://getfloo.com/docs/guides/sandbox-limits#does-a-2-vcpu-sandbox-with-4-gib-count-as-two-slots) a request for 2 vCPUs and 4 GiB needs a large VM. Ten at once require 40 available sandbox vCPUs. Queue time belongs in the result if only four fit.
+- Separate clean, warm and resumed trials. Record attachment before and after the file edit out of band when possible. A diagnostic command can itself wake the machine. Use unknown when a provider cannot expose a state.
+- Keep the initial and edited outputs, attempt counts and elapsed clocks separate from usage. Include preparation, storage, retries, idle time and teardown before dividing settled charges by the count of correct builds. Report missing cost as unknown.
+- To verify a deployed copy, retrieve the ten static pages without rewriting them. Save each as `task-N.html` for N from 1 to 10 and run `python3 probe.py --check downloaded` against that folder. A pass verifies those files only. Check the customer-facing URL, permissions and release separately.
+
+> Agent prompt: Run the local commands and the stale task test. Identify the first valid build, the last valid edited page and whether every workspace closed. Explain why an old page with a successful exit cannot count.
