@@ -55,3 +55,28 @@ The collector accepts 1,200 cents after the shell exits. It rejects 1,199 cents,
 This is an in-process contract test with synthetic identities and one in-memory job. The harness invokes requests directly. It does not test network latency, real sign-in, queue durability, a hosted VM or isolation. Never run customer code through this local shell. In a deployed app, authenticate on the server, persist the job before returning 202 and dispatch it from a separate worker into a fresh sandbox. Keep credentials in the app.
 
 > Agent prompt: Run the local web job and tests. Identify the checks that run while the shell is blocked and the cases where the app must withhold the result.
+
+## What if the tool saved a file but the reply was lost?
+
+A scripted command writes `job-17 revision-2 1200` and loses its reply. The app checks the saved file before deciding whether another command is needed. The [seven tests](recovery/test_recovery.py) run the released OpenAI Agents SDK and Floo adapter against a simulated transport. The model is scripted. No keys, hosted sandbox or shell command execution are needed.
+
+Run from a fresh directory with Git and uv. The first run downloads the packages.
+
+```bash
+git clone https://github.com/getfloo/sandbox-agent-examples.git
+cd sandbox-agent-examples
+uv run --no-project --python 3.12 --with openai-agents-floo==0.1.0 python -m unittest discover -s benchmarks/tool-receipt/recovery -v
+```
+
+Expect `Ran 7 tests` and `OK`. The reconnect and restore test checks one write across two sandbox IDs.
+
+| What happened | What the replay checks |
+|---|---|
+| Reply lost after the write | Reconnect to the original ID. Read the receipt and compare the job, revision and cents. |
+| Lookup fails or the name points to another ID | Stop without creating a replacement or touching the other sandbox. |
+| Original sandbox gone | Restore the file under a new ID only with a saved local snapshot. A missing snapshot stops recovery. |
+| Runner exits | Runner closes its own session. The app closes a session it passed to Runner. |
+
+A file can verify this synthetic result. For a payment or message, reconcile the destination’s own receipt using the original operation ID. This test cannot establish delivery, VM persistence or hosted recovery time.
+
+> Agent prompt: Run the recovery tests. Trace the lost reply and identify where the app rejects stale bytes. Keep the write count at one.
