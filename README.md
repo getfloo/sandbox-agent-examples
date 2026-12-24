@@ -68,6 +68,8 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 [Check a web app while a shell tool runs](benchmarks/tool-receipt/#can-the-web-app-still-answer-while-a-shell-tool-is-running). A synthetic customer can poll their report while the shell waits.
 
+[Recover an interrupted OpenAI Agents tool call](benchmarks/tool-receipt/#what-if-the-tool-saved-a-file-but-the-reply-was-lost). Reconnect by identity, check the receipt and restore it from a local snapshot with the released Floo adapter.
+
 ## Long jobs and file errors
 
 [Price a nightly job](benchmarks/long-job/#what-does-one-five-minute-job-each-night-cost) with retries, warm time and retained state.
