@@ -155,3 +155,37 @@ The second line is a separate model of 1,000 episodes. At [Floo's small VM rates
 A difference of 0.4375 compute credits leaves that much room for additional costs of preserving and reading the files. With 30 extra full-CPU seconds of retrieval per episode both modeled compute totals match. Add storage, worker charges, any remote inference and the plan floor separately. No provider was timed or billed.
 
 > Agent prompt: rerun both rubrics. Identify the changed episode and explain why a missing file must stop the new scoring pass. Do not call a model.
+
+## How many CPU evaluations should share one start?
+
+Run the same 24 trusted classifiers individually and in groups of four. Each counts the positives it predicts over records 1 through 3,000. Candidate i predicts positive on multiples of i + 2. The parent verifies the result by integer division. A missing, repeated, misplaced or incorrect score fails the check.
+
+From the repository root with Python 3.10 or later, run
+
+```bash
+python3 benchmarks/cpu-rollouts/fanout.py
+python3 -m unittest discover -s benchmarks/cpu-rollouts -p test_fanout.py -v
+```
+
+Expect `PASS 24 scores per layout 0ea2250c54383dffdab7af01f43b74be8eec38f11161647703b442f5c7cac7bb`. The [local driver](fanout.py) bounds concurrency at four subprocesses, each in a new temporary directory. It discards the completed response containing task 7 once in each retry case, then repeats that whole group. No score from the lost response reaches the collector. These local processes provide no isolation for untrusted code.
+
+### Model cost for the same 24 scores
+
+Assume one busy vCPU, 512 MiB of billed memory, one busy second of setup per start and 30 busy seconds per evaluation. Terminate immediately on completion. These durations and resource limits are inputs to the model. The local test neither enforces them nor measures provider speed.
+
+| Scores per start | Responses lost | Starts | Aggregate billed seconds in the model |
+|---|---|---|---|
+| 1 | 0 | 24 | 744 |
+| 4 | 0 | 6 | 726 |
+| 1 | 1 | 25 | 775 |
+| 4 | 1 | 7 | 847 |
+
+Each provider uses the same seconds. The calculator prints gross compute per batch and per verified score before included usage or subscription fees.
+
+- [Floo](https://getfloo.com/pricing#pricing-schedule) uses (0.045 + 0.5 × 0.015) / 3,600 credits per second.
+- [Modal Sandboxes](https://modal.com/pricing) use $0.00003942 + 0.5 × $0.00000667 per second. Set requests explicitly and [check peak usage](https://modal.com/docs/guide/sandbox-resources).
+- [E2B](https://e2b.dev/pricing) uses $0.000014 + $0.00000225 per running second. Use an explicit one-vCPU template.
+
+For a hosted comparison fix the image, input, worker count and region. Publish actual allocation, retries, result hashes, wall time, cleanup and settled compute, storage and orchestration charges. Keep request limits and plan floors separate. Divide by accepted scores. A missing score means the batch is incomplete. These inputs differ from the earlier hosted aggregation benchmark.
+
+> Agent prompt: Run both layouts locally, verify the one shared digest and show why losing a single response reverses the cheaper layout. Do not provision a sandbox.
