@@ -299,3 +299,25 @@ Request one vCPU on E2B. On [Modal](https://modal.com/docs/guide/sandbox-resourc
 The extended Floo scenario assumes a trusted 512 MiB Lite coordinator uses one full vCPU for 24 seconds and spends 624 seconds on RAM standby, including 264 seconds of serial test attempts and 360 seconds of waits. Its cost is (24 × 0.0525 + 624 × 0.0075) / 3600. Assume the test VMs stay detached for those waits. Keeping one small test VM attached at the CPU floor for 360 more seconds would add 0.001875 credits with the same coordinator. File reads that require disk or a running background process can change this calculation.
 
 > Agent prompt: Trace the crashed attempt through recovery. Reconcile the ledger, explain why the file cost stays separate and recompute the provider comparison using the same VM shape.
+
+## Can two overlapping shards finish one run?
+
+From the repository root with Python 3.10+ and SQLite, use a new output directory.
+
+```bash
+python3 benchmarks/cpu-rollouts/overlap.py --save shard-evidence
+python3 -m unittest discover -s benchmarks/cpu-rollouts -p test_overlap.py -v
+```
+
+```text
+14 executions, 12 grades, reward 11, 1 completion, replay added 0
+modeled credits per grade 14 starts=0.000716744 12 starts=0.000639487
+```
+
+The first shard covers episodes 0 through 7. A retry covers 6 through 11. Both return the same outputs for 6 and 7, including the zero reward for 7. The controller checks the exact run, policy, seed, grader and ordered IDs. It accepts four new grades from the retry. Changing the output for 7 while retaining a zero reward rejects the whole conflicting shard. The tests compare both paths with a retry of only the missing IDs.
+
+Inspect `first.json`, `retry.json` and `run.db` in the output directory. The last grades and the single completion row commit together. A replay of an accepted shard cannot add another completion. The fixture uses one trusted SQLite database per run and authorized fixed shard assignments. It exercises duplicate result handling, not lease ownership, external delivery, hosted isolation or concurrent VM capacity.
+
+The separate [Floo pricing](https://getfloo.com/pricing#pricing-schedule) model charges each small VM start for 30 seconds at one vCPU and 5 seconds at the 0.25 vCPU floor with 512 MiB throughout. Both cases add one 512 MiB worker for 10 seconds at one vCPU and 140 seconds on memory standby, plus 12 accepted 4 MiB outputs retained one month, each with one write and one read. CPU, memory and Storage use the same rates for both. The test uses short local processes. No hosted runtime or price was measured. Budget startup, transfer, extra files, database, model calls and subscription separately.
+
+Agent prompt: Inspect the ledger, verify the valid zero and compare the completion digest with the missing-only control. Show which duplicate submissions incurred extra modeled compute and which were only a replay of saved bytes.

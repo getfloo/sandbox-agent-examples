@@ -93,3 +93,22 @@ This models one logical operation in a trusted local directory. Authorization is
 The ten uncertain jobs still count toward usage. If none are confirmed, the unit cost is undefined. The clock, job sizes and outcome counts are assumptions independent of the tiny local report. Add startup, other file storage, transfer, the app, database, worker, model calls and any investigation costs. Set `extra_busy_seconds` in `model()` to budget extra full-CPU time per job. Subscription fees and included credits are separate. Starter permits a single small VM at a time with a one-hour lifetime. Only the split run fits that lifetime.
 
 Agent prompt: Compare both controller records and explain why an interrupted worker gives no evidence of delivery. Check the report revision against the independent audit. Leave any unresolved action on hold.
+
+## Can a late audit confirm an older revision?
+
+Run from the repository root with Python 3.10+ and SQLite on Linux or macOS. Use a new output directory.
+
+```bash
+python3 benchmarks/approval-recovery/late_audit.py --save audit-evidence
+python3 -m unittest discover -s benchmarks/approval-recovery -p test_late_audit.py -v
+```
+
+```text
+revision 1 confirmed, revision 2 unapproved, 1 audit, 1 mock write
+```
+
+The original report says 401 cents. A correction changes the input to 402 cents after the mock append. The audit arrives twice. It must match the frozen dispatch record. Confirmation and the audit event commit together in `audit-evidence/controller.db`. The current approval stays untouched. An existing grant for revision 2 also survives, but the original job cannot send again. A deliberate correction would need a separate authorized action.
+
+This fixture trusts its local auditor and models one logical write. In a deployed app, verify the destination evidence independently and restrict the audit operation to an authorized caller. The event ID alone proves nothing. A second event with a different ID or payload needs investigation. No real notification is sent.
+
+Agent prompt: Inspect the current, attempt and audit tables. Confirm the older delivery without changing the newer approval. Compare the one mock inbox row with the original bytes.
