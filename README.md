@@ -112,3 +112,7 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 ## Private document jobs
 
 [Check 200 synthetic PDFs](benchmarks/private-pdf/) with four local slots, duplicate invoice numbers across customers and one truncated result.
+
+## Seeded database integration
+
+[Run a local app and PostgreSQL](benchmarks/seeded-postgres/) to catch a migration that fails on old data, verify the corrected response and reject reused state.
