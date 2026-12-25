@@ -10,6 +10,8 @@ Runnable examples, fixed inputs, and the artifacts behind sandbox comparisons.
 
 [Reconcile Excel duplicates and measure a short Linux test](benchmarks/workload-fit/). Check exact workbook rows, process memory, native dependencies and crash artifacts.
 
+[Let an agent read one report](benchmarks/report-access/). Check what the SDK sends and deny other operations before contacting the API.
+
 [Test an external pull request](benchmarks/external-pr/). Check read-only inputs, cancellation, bounded ZIP reports and separate approval for integration.
 
 [Check SDK compatibility before the first run](benchmarks/sdk-preflight/). Reproduce two version errors and verify Python and Node output locally.
