@@ -4,6 +4,8 @@ Runnable examples, fixed inputs, and the artifacts behind sandbox comparisons.
 
 [Check SDK compatibility before the first run](benchmarks/sdk-preflight/). Reproduce two version errors and verify Python and Node output locally.
 
+[Check Aider editor saves](benchmarks/aider-watch/). Compare file notifications with polling and inspect which revision reaches the prompt before calling a model.
+
 ## Intermittent coding workload
 
 ```sh
