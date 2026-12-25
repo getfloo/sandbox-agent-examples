@@ -148,3 +148,38 @@ The [previous SDK replay](#what-if-the-saved-build-image-is-gone) checks a missi
 At [published rates](https://getfloo.com/docs/guides/sandbox-sizes#pricing) one rebuild and verification cost 0.00215 compute credits, one rebuild with two checks costs 0.00230 and two rebuilds with two checks cost 0.00430. Each row accepts one replacement. Each rebuild uses 2 full vCPUs and 2 GiB for 60 seconds. Each check uses 512 MiB with 1 full vCPU for 6 seconds and 0.25 vCPU for 12 warm seconds. These are assumed billed intervals. Price waiting workers, extra attempts, database, storage, file operations, inference and plan fees separately. No provider performance or cost was measured.
 
 Agent prompt: Run both commands. Trace the lost reply across two generations and show which scratch file the late worker can remove. Explain why preventing a duplicate publication cannot refund a duplicate build.
+
+## How do 12 agents share one build?
+
+Use one coordinator for jobs that can reuse the same approved files. Key the build by org, revision, input digest, dependency lock, runtime and expected artifact digest. Give each caller a separate test workspace when it needs to write.
+
+Run from the repository root with Python 3.10 or later. This SQLite replay needs no packages, credentials or network.
+
+```bash
+cd benchmarks/sdk-preflight
+python3 single_build.py
+python3 -m unittest test_single_build
+```
+
+[The replay](single_build.py) races 12 threads on separate connections. It also runs 12 independent builds with the same inputs for comparison. [The 19 checks](test_single_build.py) include a byte comparison between the shared and separate outputs.
+
+```text
+callers=12 builds=1 snapshots=1 verified=12
+separate callers=12 builds=12 snapshots=12 verified=12
+lost_reply=unresolved extra_starts=0 cleanup=held
+modeled_credits shared=0.00380 separate=0.02580
+```
+
+| Last durable state | What another worker can do |
+|---|---|
+| Reserved, lease expired | Take the second and final lease. The old epoch cannot start work. |
+| Start recorded, build outcome unknown | Wait for a verified completion. A crash just before sending can leave work blocked. |
+| Verified workspace, lease expired | Recheck the bytes and finish the snapshot step without rebuilding. Only the original creator may clean up that workspace. |
+| Snapshot requested, ID missing | Stop. A timeout cannot tell whether the image exists. Accept only a trusted reply tied to the original request. |
+| Image ID committed, reply to caller lost | Read the saved ID and verify the bytes. A missing or changed image blocks use. |
+
+The controller supplies synthetic time. Each lease lasts ten ticks. Each waiter reads at most three times with one- and two-second pauses between reads. These are example choices. The coordinator records intent before each external action. If it cannot reconcile an outcome, it holds cleanup and sends no replacement. The test simulates trusted receipts with local objects. Authenticate callbacks and keep the records in a shared database in an app. An unresolved attempt needs investigation before new work is authorized.
+
+The local counts refer to file operations and builds of a fixed synthetic result. No hosted VM was launched. The separate [compute model](#can-two-agents-replace-the-same-expired-build-image) assumes one 60-second build or twelve, each at 2 full vCPUs and 2 GiB. Both paths include 12 checks at 512 MiB, 6 seconds at one full vCPU plus 12 warm seconds at 0.25 vCPU per check. The model omits queue orchestration, storage, other attempts, database, model calls and plan fees. It measures neither speed nor a bill.
+
+Agent prompt: Run the matched control. Identify which phase allows takeover, why losing the image ID blocks another snapshot and which worker can end the original workspace. Keep the run local.
