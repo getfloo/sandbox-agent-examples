@@ -401,3 +401,17 @@ python3 benchmarks/cpu-rollouts/settle.py
 One temporary SQLite database identifies the batch. Episode 7 loses its lease. The original actor exits before the replacement is admitted. A delayed result from attempt 1 cannot overwrite attempt 2. The driver commits a valid zero and exits without sending a response. Its successor reads the committed row, rejects a duplicate delivery and finishes the other episodes in fresh local processes.
 
 Expect 1,001 starts, 1,000 grades, 100 zeros and a reward sum of 900. The local replay uses a logical clock and does not exercise a hosted service. The [Floo rate model](https://getfloo.com/docs/guides/sandbox-sizes#pricing) assumes two seconds at one full vCPU and five seconds at the idle floor on 512 MiB per start, including the superseded one. Modeled VM credits per recorded grade are 0.000055263542. Add worker, storage, transfer, plan and any inference costs separately.
+
+## Does the simulator need a CUDA device?
+
+If the rollout itself requires CUDA, check hardware support before dispatching any episodes. From the repository root with uv, run
+
+```bash
+uv run --no-project --python 3.12 --with floo-sandbox==0.7.0 python -I benchmarks/cpu-rollouts/check_gpu.py
+```
+
+Setup may download Python and the SDK. The test supplies no credentials and refuses network connections. Expect A100 and H100 to be rejected before transport by the pinned Floo Python client. A GPU request is never sent.
+
+For a provider that offers GPUs, record queue time, first valid output, device model and software versions per attempt. Compare total measured charges across all attempts divided by unique accepted rollouts. A retry can add cost without adding a result. If none pass, report the failures without a unit price. This check measures no GPU or provider performance.
+
+Agent prompt: Distinguish a CPU rollout calling a remote model from a simulator that requires a local CUDA device.

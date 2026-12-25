@@ -32,3 +32,17 @@ SDK mock: cleanup requested on cancellation
 Agent prompt
 
 > Run the two local checks with the supplied synthetic files. Show which attempt failed, explain why a retry does not grant release approval, and identify the remaining hosted checks. Do not create cloud resources or pass credentials.
+
+## Which changes can reach a privileged CI job?
+
+Run the synthetic routing policy from the repository root with Python 3.10+.
+
+```bash
+python3 -IB benchmarks/external-pr/route.py
+```
+
+Expect 11 tests. A reviewed fork revision routes to isolated PR checks. A reviewed push on protected main routes to trusted CI. Nine denials call neither mock. They include a new revision after approval, a write token, an identity grant and access to a release cache.
+
+This is a deliberately restrictive example for a trusted controller outside the PR. The revision, approval, permissions and protection flags must come from a trusted source. This script cannot enforce GitHub settings and it never runs a workflow. Keep fork code out of privileged jobs even after approval. See [GitHub secure use](https://docs.github.com/en/actions/reference/security/secure-use) and [Floo runner permissions](https://getfloo.com/docs/guides/github-actions-runners#public-repositories).
+
+Agent prompt: Check which revision was approved. Explain why changing only the runner label or getting approval does not make a fork safe to run with credentials.
