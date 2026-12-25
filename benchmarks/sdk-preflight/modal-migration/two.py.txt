@@ -1,0 +1,17 @@
+import os
+import floo_sandbox as modal
+
+app = modal.App.lookup(os.environ["FLOO_APP_NAME"])
+sb = modal.Sandbox.create(app=app, timeout=600)
+try:
+    for cents, expected in [(4999, "599"), (5000, "0")]:
+        source = f"print(0 if {cents} >= 5000 else 599)"
+        sb.filesystem.write_text(source, "/work/check.py")
+        proc = sb.exec("python3", "/work/check.py")
+        status = proc.wait()
+        result = proc.stdout.read().strip()
+        if status != 0 or result != expected:
+            raise RuntimeError((status, result, proc.stderr.read()))
+        print(cents, result)
+finally:
+    sb.terminate(wait=True)

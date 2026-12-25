@@ -12,6 +12,8 @@ bash benchmarks/sdk-preflight/run.sh
 
 Setup downloads any missing packages and Python 3.12. The script uses temporary directories, a wheel hash list and an npm lockfile. It leaves the project's installed versions alone. The checks use in-memory file transports and local interpreters. They need no credentials and send no requests to Floo.
 
+[Replay the Modal migration](modal-migration/) with two file revisions and check how a local requirements file affects the image.
+
 ## Does my first command clean up after a failure?
 
 Run the [first command](https://getfloo.com/docs/guides/sandboxes#create-a-sandbox) locally with the same tools. Only the wrapper substitutes a test transport. Running the snippets on their own with a real key uses hosted compute.
