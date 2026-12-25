@@ -45,13 +45,27 @@ The server binds an ephemeral port on 127.0.0.1. The browser stays on one page a
 
 A path outside the fixture, a duplicate edit and an ID reused with different content leave the count at three writes and three browser updates. The server keeps edit IDs in memory. Only the watcher restarts. This test uses local temporary storage and makes no claim about events on a hosted mount or recovery after server exit.
 
+## Keep a working package during a failed upgrade
+
+Run from the repository root with Python 3.12 and pip. The script builds its own synthetic wheels and installs them with the index disabled.
+
+```bash
+python3 -IB benchmarks/workspace-contracts/upgrade.py
+```
+
+Version 2.0 installs but returns 41 instead of 42. A second installer exits with code 31 after writing 2.1. Both times a fresh interpreter still gets 42 from version 1.0. Only a successful retry switches A to 2.1. The test compares every file in B’s target and the shared wheel directory with its original digest.
+
+This example assumes a single writer per learner. It replaces a small file that names the active install on the same filesystem. It uses temporary directories on one machine, with no isolation between local users. It checks process interruption, not disk loss or power failure.
+
 ## Check replacement inventory
 
 ```bash
 python3 benchmarks/workspace-contracts/retire.py
 ```
 
-Five tests exercise an application gate with synthetic IDs and trusted approval records. A missing machine, stale receipt or old copy without confirmed termination blocks admission. The records stand in for evidence from a trusted verifier and an authoritative inventory. This example neither verifies signatures nor enumerates provider caches. Serialize inventory changes with dispatch in a real controller.
+Nine tests check an application controller. Two SQLite connections reproduce an old warm machine arriving after the first inventory check. The controller rereads policy and inventory in the transaction that records the job. A pending create, changed approval or unconfirmed termination blocks it. After confirmation the retry finds one admission.
+
+A separate case hashes two fixed Python programs. Only the approved bytes run and print `patched`. The replay uses synthetic inventory and trusted records. It cannot verify a hosted image, enumerate provider caches or guarantee remote execution after a crash. Record creates before requesting them, reconcile lost replies and recheck authorization at the executor.
 
 ## Check Python options before selecting a provider
 
