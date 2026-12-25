@@ -186,6 +186,8 @@ Agent prompt: Run the matched control. Identify which phase allows takeover, why
 
 ## Can I rerun the exact approved dependencies?
 
+For compiled packages, [check the native wheel against the target before creating a workspace](native/).
+
 Save the base image digest and package hashes with the approved revision. A tag and a version can stay the same while the program changes.
 
 Run from the repository root with Bash, uv, Node 22.19+ and npm. Setup downloads Python 3.12 if needed and installs the pinned clients. The tests use synthetic files and local replies without credentials.
