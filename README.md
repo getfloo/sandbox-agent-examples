@@ -32,6 +32,10 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 **Status:** The artifact here proves the local fixture works. There are no hosted results or measured cost savings in this release. It does not reproduce the 65% figure in the launch article.
 
+## Private LangGraph runs
+
+[Restart a review with Postgres](benchmarks/tenant-checkpoint/). Two people use the same label and a third loses access before a fresh worker resumes the reviews.
+
 ## LangChain tool discovery
 
 [Reopen an app shortlist](benchmarks/langchain-inventory/) with the released Floo tools or LangChain's built-in MCP adapter. Run each in a separate environment and check what happens when another app takes the same name.
