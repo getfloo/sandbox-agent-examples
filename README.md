@@ -30,6 +30,10 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 **Status:** The artifact here proves the local fixture works. There are no hosted results or measured cost savings in this release. It does not reproduce the 65% figure in the launch article.
 
+## LangChain tool discovery
+
+[Reopen an app shortlist](benchmarks/langchain-inventory/) with the released Floo tools or LangChain's built-in MCP adapter. Run each in a separate environment and check what happens when another app takes the same name.
+
 ## LangChain Deep Agents
 
 [Verify a report through FlooSandbox](benchmarks/tool-receipt/deep-agents/). Upload two files, run a fixed Python script and reject stale output with the released backend and a local service double.
