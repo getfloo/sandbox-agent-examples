@@ -1,5 +1,7 @@
 # What does the next workspace actually receive?
 
+[Recover the exact working tree after a week](week/). Check saved edits, deletions and untracked bytes against a fresh local checkout and model seven days of storage.
+
 Start at the repository root. All inputs are synthetic. No account, provider key or hosted VM is needed.
 
 ## Recover one coding workspace per customer
