@@ -4,6 +4,8 @@ Runnable examples, fixed inputs, and the artifacts behind sandbox comparisons.
 
 [Give ten coding agents separate Git branches](benchmarks/branch-reuse/). Install Python and Node packages once, verify the cache and rebuild only the branch that changed its locks.
 
+[Retry a morning briefing after midnight](benchmarks/morning-briefing/). Verify the approved notes and save one report across processes.
+
 [Resume a personal shortlist with LangGraph](benchmarks/worker-recovery/). Reopen a saved review in a new worker after the original process and directory are gone.
 
 [Reconcile Excel duplicates and measure a short Linux test](benchmarks/workload-fit/). Check exact workbook rows, process memory, native dependencies and crash artifacts.
@@ -142,7 +144,7 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 [Reconcile two local ledgers offline](benchmarks/laptop-only/). Check selected inputs, a 50-cent difference and a strict no-export rule using synthetic data.
 
-[Check 200 synthetic PDFs](benchmarks/private-pdf/) with four local slots, duplicate invoice numbers across customers and one truncated result. [Test access changes before export](benchmarks/private-pdf/#can-i-release-the-complete-export) with a separate two-owner fixture.
+[Check 200 synthetic PDFs](benchmarks/private-pdf/) with four local slots, duplicate invoice numbers across customers and one truncated result. [Test access changes before export](benchmarks/private-pdf/#can-i-release-the-complete-export) with a separate two-owner fixture. [Read a rotated scan between two text pages](benchmarks/private-pdf/mixed/).
 
 ## Seeded database integration
 
