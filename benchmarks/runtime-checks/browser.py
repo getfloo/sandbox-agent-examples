@@ -1,14 +1,23 @@
 """Two fresh browser jobs with a pinned, already installed Chromium."""
+import argparse
+import platform
 from importlib.metadata import version
 from playwright.sync_api import sync_playwright
 
 if version("playwright") != "1.58.0":
     raise RuntimeError("expected Playwright 1.58.0")
 
+parser = argparse.ArgumentParser()
+parser.add_argument("--job", type=int, choices=[1, 2])
+job_id = parser.parse_args().job
+
+linux_arm = platform.system() == "Linux" and platform.machine() in {"aarch64", "arm64"}
+expected = "145.0.7632.0" if linux_arm else "145.0.7632.6"
+
 with sync_playwright() as p:
-    for job in (1, 2):
+    for job in ([job_id] if job_id else [1, 2]):
         with p.chromium.launch(args=["--disable-dev-shm-usage"]) as browser:
-            if browser.version != "145.0.7632.6":
+            if browser.version != expected:
                 raise RuntimeError(f"unexpected Chromium {browser.version}")
             context = browser.new_context(timezone_id="Europe/London", offline=True)
             if context.cookies():
