@@ -70,3 +70,30 @@ node --input-type=module -e 'import { Sandbox } from "floo-sandbox"; console.log
 For a direct install, test an upgrade in a clean project first. Check the [SDK upgrade guide](https://getfloo.com/docs/guides/sandbox-options#upgrade-the-sdk) and [Modal file compatibility](https://getfloo.com/docs/migrate/from-modal#files-opened-with-sb-open). If a framework adapter requires an older SDK, preserve its dependency constraints. Use a separate environment for standalone commands.
 
 Agent prompt: Reproduce the two errors. Explain why a successful file write can coexist with a missing file handle. Identify the pin that needs to change before trying a hosted job.
+
+## Can I test a finished build on a smaller Agent Computer?
+
+Use a filesystem snapshot when the test needs the finished files and can start in a fresh process. Stop the build and its background processes first. Keep the source until the copy passes your check. A memory snapshot serves a different job and requires the default size.
+
+Run from the repository root with Bash, uv and Node 22.19 or later with npm.
+
+```bash
+bash benchmarks/sdk-preflight/image.sh
+```
+
+Setup downloads Python SDK 0.6.0 and Node SDK 0.8.0. No credentials are needed. [Python](test_image.py) and [Node](test-image.mjs) each run four checks. Expect Python `Ran 4 tests` and `OK`, then four Node lines ending in `OK`.
+
+The SDKs request a filesystem image with a one-hour maximum lifetime. They use its returned ID for a separate 1-vCPU, 512-MiB Agent Computer with a five-minute timeout. The test checks a synthetic revision at `/work/build.txt`.
+
+| Simulated reply | Expected action |
+|---|---|
+| Source still busy | Stop before requesting a copy. |
+| No room for the copy | Surface the create error. No handle returned in this case. |
+| Copy says revision-6 | Reject it and terminate the copy. |
+| Copy says revision-7 | Accept the marker and terminate the copy. |
+
+The caller owns the source throughout. In a real build, write the marker after success and verify the artifacts your test consumes. A missing create response needs reconciliation before retrying. An explicit capacity refusal is a different case.
+
+This checks request construction, revision selection and cleanup against synthetic replies. It does not copy a hosted disk, prove that a build fits in 512 MiB or measure a bill. [Compare file and memory snapshots](https://getfloo.com/docs/guides/sandbox-options#memory-snapshots).
+
+Agent prompt: Run the offline image check. Show which ID was used to create the copy, which handle was terminated and how a stale build was rejected. Do not start a hosted job.
