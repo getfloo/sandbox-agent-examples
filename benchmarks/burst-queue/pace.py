@@ -22,12 +22,14 @@ class Bucket:
             raise ValueError("need positive limits")
         self.balance = self.capacity * 1000
 
-    def take(self, now):
+    def take(self, now, *, reserve=0):
+        if not 0 <= reserve <= self.capacity:
+            raise ValueError("invalid token reserve")
         if now < self.updated:
             raise ValueError("clock moved backwards")
         self.balance = min(self.capacity * 1000, self.balance + (now - self.updated) * self.rate)
         self.updated = now
-        if self.balance < 1000:
+        if self.balance < (1 + reserve) * 1000:
             return False
         self.balance -= 1000
         return True
