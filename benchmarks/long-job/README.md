@@ -2,6 +2,8 @@
 
 A trusted local worker summarizes two binary exports. The second command finishes the computation but exits after writing only a partial response. The collector keeps the first result and tells a fresh worker which input to repeat.
 
+If the computation must stay in memory for two hours, [test the original process after a reader disconnects](continuity/). The restart example below uses saved intermediate results.
+
 ## Run locally
 
 Use Git, Python 3.10 or later and uv. From a fresh directory run
