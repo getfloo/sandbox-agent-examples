@@ -16,6 +16,8 @@ Runnable examples, fixed inputs, and the artifacts behind sandbox comparisons.
 
 [Check Aider editor saves](benchmarks/aider-watch/). Compare file notifications with polling and inspect which revision reaches the prompt before calling a model.
 
+[Keep a Python variable across smolagents steps](benchmarks/smolagents/). Run two fixed steps through the Floo SDK and a mocked service. Cancel a slow step and restore one checked value after interpreter loss.
+
 [Reconnect to a Jupyter kernel](benchmarks/kernel-replay/). Compare an unsaved DataFrame with a verified CSV after a kernel restart.
 
 ## Intermittent coding workload
