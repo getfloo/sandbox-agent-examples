@@ -61,3 +61,21 @@ python3 benchmarks/editor-recovery/diagnostics.py
 ```
 
 One clangd process reports an error at version 2, a clean edit at 3 and another error at 4. The client delays delivery of the error from 2 and the clear from 3. It rejects both, plus a different connection, a different file and a missing version. The [protocol](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_publishDiagnostics) makes the version optional. If it is missing, run a separate check on the saved revision before accepting the edit. This exercises a local editor policy. The server returned replies in order.
+
+## Which binary does a receipt identify after a rebuild?
+
+Run from the repository root with Python 3.10+ and `cc` on arm64 or x86-64 Linux or macOS. The check uses trusted synthetic C sources. It does not start clangd or contact a runner.
+
+```bash
+python3 benchmarks/editor-recovery/receipts.py
+```
+
+[receipts.py](receipts.py) compiles two passing revisions to the same path. Each prints the architecture selected by the compiler's preprocessor and its revision. The check compares that output with the reported machine and compiler target triple. To require a specific label, append `--target arm64` or `--target x86_64`. An incompatible machine label stops the check before compilation.
+
+Each JSON receipt binds the job, revision, source SHA-256 and target to the binary SHA-256. After the second build, the first receipt rejects the new contents at the old path. The check also rejects swapped receipts, a changed source digest, a different job, a wrong compiler target and a wrong executable target. Both digest-named copies still verify.
+
+```text
+2 passing builds, 1 reused filename, 6 rejected mismatches, 2 verified copies
+```
+
+Use the verified buffer for delivery. Reopening the mutable path can fetch different bytes. Keep receipts in a trusted system outside the job and confirm runner identity separately. This local consistency check cannot attest native hardware, exclude emulation or protect receipts an untrusted builder can replace.

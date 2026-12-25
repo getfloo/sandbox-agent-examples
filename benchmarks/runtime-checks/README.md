@@ -94,10 +94,20 @@ The app checks an invented monitor record against the job, machine, attempt and 
 
 ```bash
 python3 benchmarks/runtime-checks/compare.py
+python3 -m unittest discover -s benchmarks/runtime-checks -p test_compare.py -v
 ```
 
-The synthetic sets have 20 cases each, identical 4 ms queue p95 and different 30 and 90 ms end-to-end p95. These are invented traces. A failed result counts against the denominator even when excluding it makes the tail look faster. The checker rejects incomplete, duplicate and inverted samples.
+[compare.py](compare.py) uses invented traces. No jobs run. Each row below uses the same 24 inputs with a 50 ms deadline from submission through verified output.
 
-To supply your own data, pass `summarize(rows, expected)` a map of case IDs to known output strings and one final row per case with `case`, `result` (null on failure), `submit`, `admit`, `run`, and `verified` in integer milliseconds on one controller clock. Record the start of the test request as `run`. Include any retries before final verification. Each percentile uses nearest rank over correct cases. Keep size, image, warm state and input order matched. A slowdown alone cannot identify placement or CPU contention.
+| Synthetic trace | Correct by 50 ms | Correct later | Failed | Queue p95, admitted | Queue p95, correct | End-to-end p95, correct |
+|---|---:|---:|---:|---:|---:|---:|
+| Alone | 24/24 | 0 | 0 | 8 ms (24) | 8 ms (24) | 45 ms (24) |
+| Mixed | 20/24 | 1 | 3 | 60 ms (23) | 4 ms (21) | 30 ms (21) |
 
-Agent prompt: Explain which check failed, which state is safe to reuse and what evidence is missing before making a hosted claim.
+The mixed run drops a wrong answer, a timeout and a request never admitted from its correct-only percentile. Its one late correct answer falls above the nearest-rank p95. Counting all submitted cases exposes all four misses.
+
+For your own records, call `paired(alone, mixed, expected, deadline)`. Supply a map of case IDs to expected output strings. Each trace needs one final row per original case in submission order with `case`, `result`, `submit`, `admit`, `run` and `verified`. Use integer milliseconds on one monotonic clock per trace and null for stages never reached. Include failures with a null result or the wrong output. Keep the first submission, admission and run start across retries. A result counts on time if it is correct and verified at or before the original deadline.
+
+Match relative submission times, image, size and warm state. The checker rejects changed arrival schedules, missing or duplicate cases and inverted times. A difference cannot establish the cause of a slowdown.
+
+Agent prompt: Explain why the mixed trace has a lower correct-only p95 even though fewer requests met the deadline.
