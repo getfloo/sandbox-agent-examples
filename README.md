@@ -2,6 +2,8 @@
 
 Runnable examples, fixed inputs, and the artifacts behind sandbox comparisons.
 
+[Give ten coding agents separate Git branches](benchmarks/branch-reuse/). Install Python and Node packages once, verify the cache and rebuild only the branch that changed its locks.
+
 [Resume a personal shortlist with LangGraph](benchmarks/worker-recovery/). Reopen a saved review in a new worker after the original process and directory are gone.
 
 [Reconcile Excel duplicates and measure a short Linux test](benchmarks/workload-fit/). Check exact workbook rows, process memory, native dependencies and crash artifacts.
