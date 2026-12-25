@@ -20,12 +20,12 @@ For [LangChain's built-in MCP adapter](https://docs.langchain.com/oss/python/mig
 uv run --isolated --no-project --python 3.12 --with 'langchain[mcp]==1.7.1' --with fastmcp==4.2.11 --with mcp==2.4.1 --with uvicorn==0.58.0 python -I benchmarks/langchain-inventory/check.py --native
 ```
 
-Expect three passing tests per command. LangChain 1.7.1 warns that its built-in MCP API is in beta.
+Expect six passing tests per command. LangChain 1.7.1 warns that its built-in MCP API is in beta.
 
 - The client selects only `list_apps`. Reordering visible results preserves the shortlist order. A changed file, reader, org, revision or app ID stops the restore.
-- Repeated app IDs make the inventory ambiguous.
+- With 21 apps, one saved ID sits on page two. The caller reads both pages before returning names in the saved order. A short page, inconsistent page number, changed total, wrong page size or repeated ID stops the restore.
 - Requesting an unavailable tool fails before any app action.
 
-The fixture returns one page. In a real app, use the signed-in reader's current grants and check every page before declaring an app missing. Filtering tools limits what an agent sees. The server must still authorize each call.
+This example requests 20 apps per page and stops for review above 100 apps. Five pages is the example's budget. A paginated list can change between requests, even when the total stays the same. Before taking an action, check the app by ID with the signed-in reader's current grants. Filtering tools limits what an agent sees. The server must still authorize each call.
 
 For worker restart and persisted state, run the [separate LangGraph replay](../worker-recovery/). For file upload and command execution, use the [Deep Agents sandbox check](../tool-receipt/deep-agents/).
