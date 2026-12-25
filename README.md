@@ -140,6 +140,8 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 ## Private document jobs
 
+[Reconcile two local ledgers offline](benchmarks/laptop-only/). Check selected inputs, a 50-cent difference and a strict no-export rule using synthetic data.
+
 [Check 200 synthetic PDFs](benchmarks/private-pdf/) with four local slots, duplicate invoice numbers across customers and one truncated result. [Test access changes before export](benchmarks/private-pdf/#can-i-release-the-complete-export) with a separate two-owner fixture.
 
 ## Seeded database integration
