@@ -215,3 +215,33 @@ The digests for the base images stand in for trusted registry metadata. This tes
 The [VM rate model](https://getfloo.com/docs/guides/sandbox-sizes) assumes 512 MiB throughout, 30 seconds at one full vCPU and 12 warm seconds at 0.25 vCPU. One correct run costs `(30 × 0.0525 + 12 × 0.01875) / 3600 = 0.00050` compute credits in the model. An equally billed wrong run followed by one correct run doubles that figure. Divide by accepted runs, never by individual test cases. With zero accepted runs the ratio is undefined. This excludes preflight, image builds, worker, files, storage, database, model calls and plan fees.
 
 Agent prompt: Run the replay locally. Which change leaves the SDK recipe unchanged but changes the score? Show where the app rejects it and where the installer independently checks the hash.
+
+## Can a second Python client finish a repair?
+
+From the repository root with [uv](https://docs.astral.sh/uv/), run the two scripts in separate environments. Each script declares its own package versions. Setup downloads Python and packages as needed. Neither script needs a key.
+
+```bash
+uv run --no-project --python 3.12 benchmarks/sdk-preflight/harness.py
+```
+
+Expect `exit 1 -> reconnect -> exit 0, total 12`. The [harness](harness.py) uses `floo-sandbox==0.7.0` with synthetic replies. A second client reopens the original ID, checks the saved source and changes subtraction to addition. A local Python process runs each test. A changed file or finished workspace stops the edit. Only the creator requests termination. The read and write are separate calls. Coordinate concurrent writers in the app.
+
+## Which AgentEnv provider resets the task?
+
+```bash
+uv run --no-project --python 3.12 benchmarks/sdk-preflight/episodes.py
+```
+
+The [routing check](episodes.py) loads `agentenv-floo==0.0.1` with its required `floo-sandbox==0.2.0` for local inspection only. Expect `FlooProvider` to reject a mismatched agent image digest and an in-place reset. AgentEnv's `LocalSandboxProvider` requests a replacement task container from the pinned image. The mock VM records the commands without executing them.
+
+To check the file layout separately, use Docker with a local Linux engine. Download the pinned Python image once if missing.
+
+```bash
+ref=python@sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3
+docker image inspect "$ref" >/dev/null 2>&1 || docker pull "$ref"
+uv run --no-project --python 3.12 benchmarks/sdk-preflight/episodes.py --containers
+```
+
+Expect two fresh directories and the same preinstalled pip version. Each network-disabled container creates the same marker exclusively on its own temporary filesystem. This checks local Docker behavior only. It does not run a deployed AgentEnv service or a hosted Agent Computer.
+
+Agent prompt: Run both local checks. Identify the ID that should survive a repair, which state must be fresh for each episode and which process owns cleanup.
