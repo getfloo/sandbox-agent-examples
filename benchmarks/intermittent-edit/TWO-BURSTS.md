@@ -12,7 +12,7 @@ cd sandbox-agent-examples
 python3 benchmarks/intermittent-edit/two_bursts.py
 python3 -m unittest discover -s benchmarks/intermittent-edit -p test_two_bursts.py -v
 python3 benchmarks/intermittent-edit/two_bursts.py --worker-gap 17
-uv run --no-project --python 3.12 --with floo-sandbox==0.5.5 python benchmarks/intermittent-edit/check_size.py
+uv run --isolated --no-project --python 3.12 --with floo-sandbox==0.7.0 python -I benchmarks/intermittent-edit/check_size.py
 ```
 
 Expect `Local: expected failure, exact patch, 3 cases passed`, seven passing tests and a tie at 17 seconds in the worker calculation.
@@ -48,6 +48,21 @@ At a 50-second gap the combined VM uses 0.425000 credits. Lite adds 0.150000 to 
 
 ## What happens to a 2-vCPU, 4-GiB request?
 
-[The size check](check_size.py) calls the local sizing helpers in [floo-sandbox 0.5.5](https://pypi.org/project/floo-sandbox/0.5.5/). The first MiB over 2048 changes the result from medium to large. A large counts four vCPUs against [plan capacity](https://getfloo.com/docs/guides/sandbox-limits#vcpus-at-once-by-plan). A continuously attached hour costs 0.105 credits at the floor and 0.150 at two vCPUs used. Higher CPU use costs more. Measure throughput separately.
+A request for two vCPUs and 4,096 MiB fits two vCPUs. At 4,097 MiB it takes four vCPUs and 8 GiB. [Check the current sizes](https://getfloo.com/docs/guides/sandbox-sizes#size-a-sandbox) before setting the batch width.
+
+Run from the repository root with four vCPUs already attached on [paid Pro](https://getfloo.com/docs/guides/sandbox-limits#vcpus-at-once-by-plan). The trial has a different limit.
+
+```bash
+uv run --isolated --no-project --python 3.12 --with floo-sandbox==0.7.0 python -I benchmarks/intermittent-edit/check_size.py --jobs 10 --used 4
+```
+
+| Requested MiB per job | Fitted size | Fit now | Leave queued |
+|---|---|---|---|
+| 4,096 | 2 vCPUs, 4 GiB | 6 | 4 |
+| 4,097 | 4 vCPUs, 8 GiB | 3 | 7 |
+
+[The check](check_size.py) uses version-specific helpers from [floo-sandbox 0.7.0](https://pypi.org/project/floo-sandbox/0.7.0/). Add `--memory 16385` to see an oversized request fail locally with exit code 2. In a separate run, change `--used 4` to `--used 15` to leave all ten jobs queued.
+
+The model assumes one attached VM per job, an unchanged 16-vCPU cap and no other arrivals. At 4,096 MiB, an attached VM costs an estimated 0.0825 credits per idle hour or 0.15 credits per hour using two vCPUs at the [published rates](https://getfloo.com/docs/guides/sandbox-sizes#pricing). This excludes storage, transfer and plan fees. The script makes no reservation and measures no startup time. Check [capacity errors](https://getfloo.com/docs/guides/sandbox-limits#what-happens-at-the-limit) when the first command needs a VM.
 
 > Agent prompt: Run the checks. Explain why changing the idle timers reverses the compute comparison and which charges still need a real bill. Check the worker result at 16, 17 and 18 seconds.
