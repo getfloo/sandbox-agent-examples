@@ -29,3 +29,26 @@ Choose a separate Floo Agent Computer per document when each parser needs its ow
 This replay exercises local routing, file hygiene and extraction. Local processes under the same user can reach other paths. The test cannot prove a security boundary, hosted concurrency, throughput, OCR quality or billing. Use only the generated fixtures. The 4 MiB split is a test input, independent of provider behavior.
 
 Agent prompt: Run the batch. Explain why north invoice 007 cannot replace south invoice 007, why 200 deliveries alone do not establish completion and when a failed transfer requires another parse.
+
+## Can I release the complete export?
+
+Check every document against the current viewer's permissions before returning the first byte. This example holds the whole owner export if even one document is unavailable. The other owner's export can still proceed.
+
+Run a separate small test on macOS or Linux with Bash, uv and a local Docker engine running Linux containers. Setup can download a pinned Python image, Python 3.12 and the same hash-checked parser wheel.
+
+```bash
+bash benchmarks/private-pdf/release.sh
+```
+
+Expect ten passing tests. Only use the generated documents. The [tests](test_release.py) run four one-page text PDFs in two local slots, a retry and a separate page with a malformed invoice row. They use the same [parser](extract.py) as the 200-document check.
+
+- Each container gets one PDF over stdin, a private writable directory, read-only code and dependencies and no network. The harness checks removal by container ID. It sets [OMP_THREAD_LIMIT](https://tesseract-ocr.github.io/tessdoc/FAQ.html) to 1 and verifies the setting in the child. It does not run OCR.
+- The controller cancels the first north 007 attempt after parsing but before acceptance. Only that input runs again. The old result cannot satisfy the retry.
+- The [controller](release.py) checks the exact owner, invoice, source digest, attempt and output digest. It rejects swapped bytes, missing or duplicate IDs and a different viewer. The synthetic policy caps each result at 81 bytes and each export at 162 bytes. A third row fails the entire export.
+- Expiry removes the named in-memory result and receipt. The example retains synthetic expected answers for testing. It makes no secure erasure or hosted access-control claim. A shared service needs authenticated identities, serialized policy and release decisions, and separate cleanup for stored artifacts.
+
+For the separate 200-document model, assume 201 attempts each use a full small vCPU for three seconds and stay attached at the CPU floor for five more. At [Floo rates](https://getfloo.com/docs/guides/sandbox-sizes#pricing), VM credits per released document rise from 0.00007014 to 0.00014028 when only one of two 100-document exports is released. There is no per-document figure with zero releases. These illustrative compute costs exclude other charges and do not measure the local or hosted jobs.
+
+Agent prompt
+
+> Run the local release test. Explain why the viewer cannot download a partial north export, when the south export can proceed and which costs remain after revocation. Use only generated documents.
