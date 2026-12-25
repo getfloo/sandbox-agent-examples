@@ -137,6 +137,39 @@ Use one monotonic client clock. Record arrival, dispatch, provider acceptance or
 
 > Agent prompt: Run the cold profile with and without retries. Explain why 96 correct outputs do not qualify as completion, identify the last correct ID in a saved complete run and reconcile busy and warm seconds.
 
+## Does saving four slots prevent an interactive queue?
+
+A batch can consume the available create requests while slots remain free. Try both limits with Python 3.10 or newer from the repository root.
+
+```bash
+python3 benchmarks/burst-queue/interactive.py
+python3 -m unittest discover -s benchmarks/burst-queue -p test_interactive.py -v
+```
+
+Expect six JSON lines and six passing tests. The [replay](interactive.py) starts 104 local Python processes, up to four at once, in separate temporary directories. Each process creates its own marker and hashes its assigned input. The coordinator checks every digest. Local processes share the host. This checks file hygiene, without testing hosted isolation or performance.
+
+The six scenarios reuse those digests on a **simulated clock**. All 100 batch jobs arrive at zero. Four interactive users arrive together at either 1.60 or 1.90 seconds, before batch admission on that tick. Of 64 slots, eight are already occupied. One bucket starts with 20 create tokens and refills at 20 per second. Every create uses one. The dispatcher checks every 50 ms and serves interactive users first. Each admitted job returns a handle after 100 ms, a verified result after three seconds and releases its slot after four seconds. These are invented inputs for comparing policies.
+
+| Reserved for users | Longest queue at 1.60 s | Longest queue at 1.90 s | Last correct batch result |
+| --- | ---: | ---: | ---: |
+| Nothing | 150 ms | 2,100 ms | 8.40 s |
+| Four slots | 150 ms | 0 ms | 8.60 s |
+| Four slots and four tokens | 0 ms | 0 ms | 8.80 s |
+
+At 1.60 seconds there is only one token left without a token reserve. At 1.90 seconds all 56 slots can be occupied without a slot reserve. Even with zero queue time each user still waits three simulated seconds for the correct output. The checks also withhold completion if a superseded attempt returns a correct digest while the current result is invalid or a different job is missing.
+
+## Check a historical first-command sample
+
+The [December 20, 2026 job](https://github.com/pdonohoe02/floo-computesdk-bench/actions/runs/50568324542/job/156034181011) used [100 iterations with concurrency 100](https://github.com/pdonohoe02/floo-computesdk-bench/blob/0a8c711b2398ea5eb83258d3d4bbc61b0939739b/.github/workflows/floo-suite.yml#L51) and the packaged Floo Node SDK 0.7.5. This is a Floo-run sample. The [task](https://github.com/pdonohoe02/floo-computesdk-bench/blob/0a8c711b2398ea5eb83258d3d4bbc61b0939739b/benchmarks/sandbox/tti.bench.ts#L79-L120) added creation time and time to successful `node -v` completion. It excludes cleanup. It did not check Python outputs, a common batch deadline or interactive arrival during load. The archive does not establish that every machine was cold.
+
+While the [run artifact](https://github.com/pdonohoe02/floo-computesdk-bench/actions/runs/50568324542/artifacts/17342615477) is available, download its original ZIP as `floo-suite-tti-burst100.zip` into the repository root. GitHub may require sign-in. The optional [reader](historical.py) checks the archive SHA-256 and reads only task measurements without extracting any files.
+
+```bash
+python3 benchmarks/burst-queue/historical.py floo-suite-tti-burst100.zip
+```
+
+All 100 task IDs succeeded. The median of the two middle values was 3,026.860 ms. Nearest-rank p50 was 3,023.579 ms, p95 was 3,490.476 ms and the maximum was 3,767.935 ms. These are per-task observations from one run. For a new test, time user arrival through verified Python output separately for fresh starts, unused prewarmed environments and reused sessions.
+
 ## Why throttle creates when there are free slots?
 
 Run from the repository root with Python 3.10 or later. This [virtual clock](pace.py) calls no provider and reuses the 100 trusted output rows from the burst example.
