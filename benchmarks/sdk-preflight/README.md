@@ -97,3 +97,29 @@ The caller owns the source throughout. In a real build, write the marker after s
 This checks request construction, revision selection and cleanup against synthetic replies. It does not copy a hosted disk, prove that a build fits in 512 MiB or measure a bill. [Compare file and memory snapshots](https://getfloo.com/docs/guides/sandbox-options#memory-snapshots).
 
 Agent prompt: Run the offline image check. Show which ID was used to create the copy, which handle was terminated and how a stale build was rejected. Do not start a hosted job.
+
+## What if the saved build image is gone?
+
+Pin the filesystem image ID and the expected artifact independently. Keep the source Agent Computer ID, revision and SHA-256 of the finished bytes in a trusted record outside the workspace. This example checks one JSON result. For a full build, verify every required file against a trusted manifest.
+
+From the repository root, use Bash and Node 22.19 or later with npm.
+
+```bash
+bash benchmarks/sdk-preflight/recover.sh
+```
+
+The script installs locked Node SDK 0.8.0. [The replay](test-recovery.mjs) replaces HTTP with synthetic replies. No account or API key is needed. Expect 16 checks, four `ACCEPT` and twelve `STOP`. Each stop is an expected failure. The last line shows a separate compute model.
+
+| What happens | What the replay proves |
+|---|---|
+| Wrong image requested | The controller rejects it before sending a request. |
+| Missing image or expiry during a capacity wait | No default image, rebuild or new snapshot is requested. |
+| Either of two temporary host capacity replies | One SDK create call makes two requests with the same image ID when the second succeeds. The file capacity case stops after one request. |
+| Missing workspace, changed bytes, different expected revision or unconfirmed cleanup | No accepted result. The controller attempts termination only on the returned test copy. |
+| Explicit replacement, after the failed attempt has stopped | The source must be available and match. Save the new image ID with its predecessor before creating the copy. Read the artifact back from that copy. A changed source, a failed save or a change between read and snapshot stops the run. |
+
+The ledger is in memory for this replay. Persist it in the application before using a replacement in a real job. If the source is gone, stop and ask for a separately approved rebuild from retained inputs. A lost create reply needs [reconciliation](https://getfloo.com/docs/guides/troubleshooting#what-if-i-lost-the-reply-when-creating-an-agent-computer) first.
+
+At the [published compute rates](https://getfloo.com/docs/guides/sandbox-sizes#pricing), assume a 512 MiB test uses one full vCPU for six seconds and stays warm at 0.25 vCPU for another 12 seconds. That costs 0.00015 credits. Repeating a 60-second build at two full vCPUs and 2 GiB adds 0.00200 credits. These are assumed billed intervals for one successful test. The model excludes initial preparation common to both paths, failed attempts, snapshot and file operations, storage, orchestration, plan fees and inference. The replay measures no hosted time or bill.
+
+Agent prompt: Run the replay. Explain why a temporary refusal yields two creates on one image, expiry ends the attempt and an explicit replacement needs two artifact reads. Do not start a hosted job.
