@@ -99,3 +99,39 @@ Optionally download only the [affiliated Perceptron Papers archive](https://raw.
 The check pins the file digest and verifies 20 CLI return codes, ordered cycle numbers and log counts. Expect `Archive 20/20 responses | CLI calls 10.347 s | loop 67.352 s | billed seconds unknown`. No billing export or VM attachment log accompanies these calls. The hourly totals above are unrelated to this archive.
 
 Agent prompt: Change one boundary by a second. Explain why calculating a partial refund by dividing the overlap by the elapsed time would be unreliable.
+
+## How many seconds was the VM attached after a resize?
+
+This Python 3.10+ replay compares two alternate histories for the same 240-second window. Both have the same first and last timestamps and the same aggregate child usage. The example supplies synthetic intervals, usage and verdicts separately. It never calls Floo.
+
+```bash
+python3 resize.py
+python3 -m unittest test_resize
+```
+
+```text
+A: attached 90 s | detached 150 s
+B: attached 54 s | detached 186 s
+Memory alone permits 36.000 to 144.000 s
+Modeled credits: child 0.00075 | worker 0.00080
+One pass 0.00155 | same-cost failure then pass 0.00310
+```
+
+Seconds below include the start and exclude the end. The VM grows while running. At second 24 the target drops to 512 MiB. The running VM retains 2 GiB until it detaches at second 36. The next VM uses 512 MiB.
+
+| History | First 512 MiB | 2 GiB | Detached | Next 512 MiB |
+|---|---|---|---|---|
+| A | 0–18 | 18–36 | 36–186 | 186–240 |
+| B | 0–6 | 6–36 | 36–222 | 222–240 |
+
+For A, 72 seconds at 0.5 GiB plus 18 at 2 GiB give 72 GiB-seconds. For B, 24 seconds at 0.5 GiB plus 30 at 2 GiB give the same 72 GiB-seconds. The meter total is 0.020 GiB-hours. Dividing by either size alone gives a bound. Recover exact seconds only with complete effective-size and attachment intervals. The check rejects gaps, overlaps and an early downsize that contradicts the meter. Periodic polls leave uncertainty between samples.
+
+### Which part of the wait costs credits?
+
+The [published rates](https://getfloo.com/docs/guides/sandbox-sizes#pricing) are 0.045 credits per vCPU-hour and 0.015 per GiB-hour. These are input assumptions, separate from any actual bill.
+
+- Child VM in either history. Assume 0.010 billed vCPU-hours including warm time, at least the 0.25 vCPU floor while attached and no burst. Add 0.020 GiB-hours. The result is 0.00075 credits.
+- Dedicated 512 MiB Lite worker. Assume 96 seconds at 0.25 vCPU and 144 seconds on standby while waiting for remote inference (seconds 36–180). Memory stays allocated throughout, for 0.00080 credits including CPU. The worker and child together require room for both. An app running its own loop would have a different cost.
+- One accepted repair takes 0.00155 compute credits. A failed window followed by a second identical 240-second window doubles both worker and child usage for one accepted result. Workspace storage, model tokens, hosting, plan fees and included credits are separate.
+
+Ask your agent to move the effective downsize to second 24. Explain which meter check rejects that history and why neither export alone proves time attached. [Check the SDK requests locally](../../sdk-preflight/#does-my-first-command-clean-up-after-a-failure).
