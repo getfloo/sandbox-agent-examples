@@ -69,8 +69,6 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 ## Approval after a spreadsheet reconciliation
 
-[Reconcile two Excel files](benchmarks/excel-exceptions/). Keep each source row for a duplicate ID and return a filterable exceptions workbook to the caller.
-
 [Recover an approved report without a duplicate delivery](benchmarks/approval-recovery/). Run a local CSV comparison, stop after a mock destination saves the report, and restart in a fresh Python process. Check that an edited report and a different user's delivery request both fail.
 
 ## Burst capacity and cost per successful job

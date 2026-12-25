@@ -1,4 +1,0 @@
-defusedxml==0.7.1
-openpyxl==3.1.5
-XlsxWriter==3.3.7
-floo-sandbox==0.7.0
