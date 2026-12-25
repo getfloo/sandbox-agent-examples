@@ -389,3 +389,15 @@ This models a reader that identifies unprocessed keys and provides one trusted g
 The separate [Floo Storage calculation](https://getfloo.com/pricing#pricing-schedule) replaces 100 reads with one existing manifest. The difference is 0.000066132 credits before writes. Seven additional writes leave 0.000007682 credits saved. Eight cost 0.000000668 credits more than separate reads. Count only extra writes per check. Include preparation, storage, transfer and any extra compute in your own estimate.
 
 Agent prompt: Exhaust the read retry budget and show which IDs must wait. Recalculate the write threshold when several checks share the same manifest.
+
+## What if the acknowledgement disappears after a retry commits?
+
+With Python 3.10 or later from the repository root:
+
+```bash
+python3 benchmarks/cpu-rollouts/settle.py
+```
+
+One temporary SQLite database identifies the batch. Episode 7 loses its lease. The original actor exits before the replacement is admitted. A delayed result from attempt 1 cannot overwrite attempt 2. The driver commits a valid zero and exits without sending a response. Its successor reads the committed row, rejects a duplicate delivery and finishes the other episodes in fresh local processes.
+
+Expect 1,001 starts, 1,000 grades, 100 zeros and a reward sum of 900. The local replay uses a logical clock and does not exercise a hosted service. The [Floo rate model](https://getfloo.com/docs/guides/sandbox-sizes#pricing) assumes two seconds at one full vCPU and five seconds at the idle floor on 512 MiB per start, including the superseded one. Modeled VM credits per recorded grade are 0.000055263542. Add worker, storage, transfer, plan and any inference costs separately.
