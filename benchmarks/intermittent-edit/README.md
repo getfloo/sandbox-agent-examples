@@ -97,6 +97,35 @@ For a provider trial, specify the exact filesystem and initial image, record fre
 
 > Agent prompt: Explain why a matching filename and passing tests cannot authorize a stale update. Run the race test and show which commit survives. Then calculate the path count for 500,000 files without creating that tree.
 
+## Can I redeliver a task after a partial extraction?
+
+Run from the repository root with Bash and Python 3.10+ on Linux or macOS.
+
+```bash
+(
+  set -e
+  cd benchmarks/intermittent-edit
+  python3 retry_tree.py
+  python3 -m unittest -v test_retry_tree
+)
+```
+
+[retry_tree.py](retry_tree.py) uses generated files, separate Python processes and a local SQLite coordinator. It never unpacks an external archive. The app stores owner, task, input revision and attempt outside the output tree.
+
+1. A simulated budget one entry short stops the start. The first admitted process exits with 128 files. A duplicate sees the active claim and waits for reconciliation.
+2. Only after the parent confirms exit does it mark the attempt failed. A new process writes a separate directory and verifies 1,024 files, five directories and a link. It commits, then exits before acknowledgement.
+3. A repeat delivery verifies the committed bytes without another extraction. The replay rejects changed inputs, a stale commit and same-length corruption. A separate race on two SQLite connections admits one caller.
+
+```text
+partial=128 verified=1024 starts=2 receipts=1 duplicate_starts=0
+blocked short budget, busy job, changed input, stale commit and damaged bytes
+PLAN ONLY two complete trees: 1003912 paths excluding roots
+```
+
+The sample budgets 1,031 entries for a fresh tree including its root. Two full 500,000-file layouts would have 1,003,912 paths before their roots and overhead. When reading current free inodes, the old tree has already consumed its share. Reserve room for new paths and temporary files. Counts are a planning check. Verify actual content after reopening.
+
+This is an application protocol for a trusted deterministic task. It does not test hosted capacity or make external side effects idempotent. For recovery after termination, store the committed files outside the Agent Computer.
+
 ## What if another agent renamed or deleted my file?
 
 Run from the repository root with Git 2.28 or later, Python 3.10 or later and local symbolic link support. This uses disposable Git repositories on your machine.

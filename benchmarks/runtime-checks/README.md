@@ -84,7 +84,11 @@ Use uv to load the pinned client. Package setup can access the registry.
 uv run --no-project --python 3.12 --with floo-sandbox==0.7.0 python -I benchmarks/runtime-checks/status.py
 ```
 
-A local child exits with 137 without allocating a large buffer. Simulated completed processes feed the real SDK. Expect 137, 137 and -1. No memory pressure or signal is generated.
+The pinned SDK's sizing helpers select 4 vCPUs and 8,192 MiB for 5,723 MiB (6 billion bytes rounded up) and 6,144 MiB (6 GiB), including request/limit pairs. The helpers are release-specific. Neither request enforces a strict 6 GB ceiling.
+
+A real child exits with 137. The SDK reads synthetic completion records for that code, signal 9 and a timeout, returning 137, 137 and -1. No signal or memory pressure is generated.
+
+The app checks an invented monitor record against the job, machine, attempt and process instance. Six cases stay unknown, including a missing record, a group counter and a prior attempt. Only a matching process kill is accepted. A timeout stays a timeout. A [Linux group counter](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory-interface-files) alone cannot identify a process. This test assumes a trusted monitor and supplies no evidence that a hosted job exposes that event.
 
 ## Compare interactive jobs alone and during a batch
 
