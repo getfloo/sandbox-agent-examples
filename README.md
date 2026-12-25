@@ -32,6 +32,10 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 **Status:** The artifact here proves the local fixture works. There are no hosted results or measured cost savings in this release. It does not reproduce the 65% figure in the launch article.
 
+## Pydantic AI recovery
+
+[Restart a DBOS workflow](benchmarks/dbos-replay/) after a completed model call. Count which steps run again with a local model and Postgres.
+
 ## Private LangGraph runs
 
 [Restart a review with Postgres](benchmarks/tenant-checkpoint/). Two people use the same label and a third loses access before a fresh worker resumes the reviews.
