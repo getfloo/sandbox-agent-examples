@@ -183,3 +183,31 @@ The controller supplies synthetic time. Each lease lasts ten ticks. Each waiter 
 The local counts refer to file operations and builds of a fixed synthetic result. No hosted VM was launched. The separate [compute model](#can-two-agents-replace-the-same-expired-build-image) assumes one 60-second build or twelve, each at 2 full vCPUs and 2 GiB. Both paths include 12 checks at 512 MiB, 6 seconds at one full vCPU plus 12 warm seconds at 0.25 vCPU per check. The model omits queue orchestration, storage, other attempts, database, model calls and plan fees. It measures neither speed nor a bill.
 
 Agent prompt: Run the matched control. Identify which phase allows takeover, why losing the image ID blocks another snapshot and which worker can end the original workspace. Keep the run local.
+
+## Can I rerun the exact approved dependencies?
+
+Save the base image digest and package hashes with the approved revision. A tag and a version can stay the same while the program changes.
+
+Run from the repository root with Bash, uv, Node 22.19+ and npm. Setup downloads Python 3.12 if needed and installs the pinned clients. The tests use synthetic files and local replies without credentials.
+
+```bash
+bash benchmarks/sdk-preflight/inputs.sh
+```
+
+Expect 13 passing tests and these lines.
+
+```text
+Python 0.6.0 and Node 0.8.0: tag text unchanged, pinned references differ
+approved=2 control=1 mismatches_blocked_before_dispatch=7
+modeled_credits_per_pass once=0.00050 after_retry=0.00100
+```
+
+- [Python](test_inputs.py) and [Node](test-inputs.mjs) capture the create requests from `Image.from_registry(ref)` and `client.images.fromRegistry(ref)`. Each sends `FROM` with the supplied reference. Editing a local lockfile leaves that recipe unchanged. Changing the digest in the reference changes the recipe.
+- The app compares the revision, target platform, base digest and hashes of the script, lockfile and wheel with an approved record. It hands the verified bytes directly to the next step. Even an updated wheel with a matching new lock needs approval. A retry repeats the check.
+- Two local wheels named `fixture_rule-1.0-py3-none-any.whl` disagree on whether 80 passes. The approved rule accepts two of 79, 80 and 81. A separate control accepts one. With the original lock, `uv pip install --require-hashes` rejects the changed wheel before installation.
+
+The digests for the base images stand in for trusted registry metadata. This test uses a fixed one-line recipe. Include the whole recipe and any other build inputs in a real approval. The replay never resolves a registry tag, pulls an image or starts a hosted machine.
+
+The [VM rate model](https://getfloo.com/docs/guides/sandbox-sizes) assumes 512 MiB throughout, 30 seconds at one full vCPU and 12 warm seconds at 0.25 vCPU. One correct run costs `(30 × 0.0525 + 12 × 0.01875) / 3600 = 0.00050` compute credits in the model. An equally billed wrong run followed by one correct run doubles that figure. Divide by accepted runs, never by individual test cases. With zero accepted runs the ratio is undefined. This excludes preflight, image builds, worker, files, storage, database, model calls and plan fees.
+
+Agent prompt: Run the replay locally. Which change leaves the SDK recipe unchanged but changes the score? Show where the app rejects it and where the installer independently checks the hash.
