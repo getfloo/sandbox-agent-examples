@@ -2,6 +2,10 @@
 
 Start at the repository root. All inputs are synthetic. No account, provider key or hosted VM is needed.
 
+## Recover one coding workspace per customer
+
+[Run the restart and quota tests](recover/) with a temporary database and the published Python SDK. Check the original ID before a new name match can reach a customer.
+
 ## Transfer a package and check learner installs on Linux
 
 With Bash, Docker and the local `python:3.12-bookworm` image:
