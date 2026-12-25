@@ -8,12 +8,12 @@ From the repository root on macOS or Linux, use Python 3.10 or later and Postgre
 python3 -IB benchmarks/seeded-postgres/check.py
 ```
 
-Expect three passing integration tests across five temporary clusters. Each cluster uses a fresh data directory, has no TCP listener and accepts only local sockets in its private temporary directory. The fixture ignores existing database connection variables. A tiny read-only HTTP app listens on a random loopback port and runs the same query for every GET.
+Expect three passing integration tests across five temporary clusters. Each cluster uses a fresh data directory, has no TCP listener and accepts only local sockets in its private temporary directory. The fixture ignores existing database connection variables. A tiny HTTP app listens on a random loopback port. GET returns the request and revision. POST checks the revision before writing.
 
 | Fixture | Required result |
 |---|---|
 | Add revision with NOT NULL immediately | PostgreSQL rejects the statement with SQLSTATE 23502. The app still returns request 7 as pending with both earlier events. |
-| Backfill, then require revision | The app returns the old row at revision 1. One SQL approval moves it to revision 2 and appends one event. |
+| Backfill, then require revision | The app returns the old row at revision 1. A stale POST returns 412. The valid POST returns 204 and moves the row to revision 2. Repeating it returns 412 and leaves one approval event. |
 | Start another clean cluster | No prior marker table. The app returns the original pending request again. |
 
 ## Can two attempts use the same request ID?

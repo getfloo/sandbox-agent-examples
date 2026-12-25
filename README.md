@@ -137,3 +137,7 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 - [Transfer a package, check a real watcher event and test replacement inventory](benchmarks/workspace-contracts/).
 - [Recover 1,000 CPU grades after a lost acknowledgement](benchmarks/cpu-rollouts/#what-if-the-acknowledgement-disappears-after-a-retry-commits).
+
+## Verify a job before cleanup
+
+[Run the local checks for terminal signals, logs, signed reports, SQLite, Rust builds and scheduling](benchmarks/job-boundaries/). [Test a disposable app and seeded Postgres together](benchmarks/seeded-postgres/).

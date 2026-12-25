@@ -10,7 +10,13 @@ python3.12 -m venv .venv-kernel
 .venv-kernel/bin/python -I benchmarks/kernel-replay/check.py
 ```
 
-Expect one passing test. [The replay](check.py) starts two real IPython kernels in turn using [Jupyter Client](https://jupyter-client.readthedocs.io/en/stable/api/jupyter_client.html). Each cell uses a new client. Local IPC sockets stay in a private temporary directory.
+To leave the original kernel running for five minutes between the edit and the next client, run this variant after installing the packages.
+
+```sh
+WAIT_FIVE_MINUTES=1 .venv-kernel/bin/python -I benchmarks/kernel-replay/check.py
+```
+
+Expect one passing test. The new client checks the identity of the original DataFrame and its corrected total. [The replay](check.py) starts two real IPython kernels in turn using [Jupyter Client](https://jupyter-client.readthedocs.io/en/stable/api/jupyter_client.html). Each cell uses a new client. Local IPC sockets stay in a private temporary directory.
 
 | Follow-up | Expected result |
 | --- | --- |

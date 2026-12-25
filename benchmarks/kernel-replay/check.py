@@ -1,6 +1,8 @@
 """Distinguish a Jupyter reconnect from rebuilding a report in a new kernel."""
 
 import hashlib
+import os
+import time
 import tempfile
 import unittest
 from contextlib import contextmanager
@@ -98,7 +100,12 @@ print(sales.cents.sum())
                 )
                 self.assertEqual(saved, "1000")
                 digest = hashlib.sha256(report.read_bytes()).hexdigest()
-                cell(original, "sales.loc[0, 'cents'] += 250")
+                initial = cell(original, "sales.loc[0, 'cents'] += 250; print(id(sales))")
+                if os.environ.get("WAIT_FIVE_MINUTES") == "1":
+                    start = time.monotonic()
+                    time.sleep(300)
+                    self.assertGreaterEqual(time.monotonic() - start, 300)
+                self.assertEqual(cell(original, "print(id(sales))"), initial)
                 self.assertEqual(cell(original, "print(sales.cents.sum())"), "1250")
 
             with kernel(workspace) as fresh:
