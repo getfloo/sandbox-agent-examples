@@ -71,6 +71,9 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 ## Browser evidence
 
 [Verify a screenshot and its Playwright trace](benchmarks/browser-evidence/) after the browser closes. Hide partial transfers and reject artifacts from older attempts.
+
+[Cancel a browser download](benchmarks/browser-evidence/#can-a-retry-reuse-the-cancelled-profile) and verify a clean retry, private trace and access checks after the browser exits.
+
 [Time the first correct preview](benchmarks/browser-evidence/preview/) in offline Chromium. Check three browser profiles before sharing the link.
 
 ## Resumable CPU rollouts
