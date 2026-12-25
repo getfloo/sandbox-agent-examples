@@ -63,3 +63,30 @@ python3 benchmarks/job-boundaries/schedule.py
 Two separate tests exercise an application queue and a local datagram socket pair. With both slots busy, an urgent fix waits for a release, then starts before 500 queued jobs. Two processes exchange five numbered messages. The responder waits at least 300 ms for each reply it sends and skips replies 2 and 4. It does not modify a network interface or measure packet loss.
 
 Agent prompt: Explain which state the controller must preserve, what a fresh process can read and which assertions need a real hosted run.
+
+## Does closing stdout stop a test?
+
+```bash
+uv run --no-project --python 3.12 benchmarks/job-boundaries/stream.py
+```
+
+The [Python 0.7.0 client check](stream.py) uses a scripted transport. Expect four tests to pass.
+
+- After the first line, a slow viewer leaves another 1,310,720 bytes readable in the client.
+- Closing stdout leaves the command running. The controller rejects a stale ID and requests termination while another reader waits. A second stop checks the same ID after a lost reply. This serialized example sends one termination request.
+- An unconfirmed stop stays unresolved. Do not mark it complete.
+- A broken output stream leaves the command outcome unknown. Reopening the Agent Computer checks its state. The fixture never starts a replacement command.
+
+The controller owns the entire disposable Agent Computer. A real app must authorize the attempt, keep the ID durable and coordinate concurrent stop requests. This test measures no cancellation delay.
+
+## Can one image run Python, Node.js and R?
+
+Use Bash and a local Linux Docker engine. The build downloads the pinned Node base and Debian packages. Review the [Dockerfile](snippets.Dockerfile) and [fixed programs](snippets.py) before running them.
+
+```bash
+bash benchmarks/job-boundaries/snippets.sh
+```
+
+Each interpreter adds the same three integers from stdin in a fresh working directory. Require three totals of `42` and a zero exit status. Reject a wrong total and a correct total with exit 7. The check runs in one network-disabled container with a read-only root and a writable temporary directory. It leaves the local image in Docker's cache. The ten-second limit applies to each subprocess. No hosted startup, security or response-time guarantee follows from this test.
+
+Agent prompt: Explain when a viewer may reconnect, who owns the stop request and which parts of a ten-second response budget the local image check excludes.
