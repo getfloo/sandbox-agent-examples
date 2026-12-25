@@ -108,3 +108,7 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 ## Verify that every expected test ran
 
 [Replay a filtered suite, a skipped test and an approved retry](benchmarks/expected-tests/). All three exit zero. Only the complete suite qualifies for the local review queue.
+
+## Private document jobs
+
+[Check 200 synthetic PDFs](benchmarks/private-pdf/) with four local slots, duplicate invoice numbers across customers and one truncated result.
