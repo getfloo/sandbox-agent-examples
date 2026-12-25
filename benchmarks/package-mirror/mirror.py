@@ -13,7 +13,7 @@ PACKAGE = b"synthetic distribution fixture 1.0\n"
 
 def capture(**options):
     """Intercept before transport. The private SDK test seam is version specific."""
-    if version("floo-sandbox") != "0.5.5":
+    if version("floo-sandbox") not in {"0.5.5", "0.7.0"}:
         raise RuntimeError("use the pinned SDK")
     sent = []
 

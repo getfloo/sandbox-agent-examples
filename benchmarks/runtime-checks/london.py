@@ -28,13 +28,16 @@ print('London', rows)
 """
 
 
-def build(folder):
-    path = folder / f"{NAME}-{VERSION}-py3-none-any.whl"
-    info = f"{NAME}-{VERSION}.dist-info"
+def build(folder, name=NAME, module=MODULE, requires=()):
+    path = folder / f"{name}-{VERSION}-py3-none-any.whl"
+    info = f"{name}-{VERSION}.dist-info"
     files = {
-        NAME + ".py": MODULE,
+        name + ".py": module,
         info + "/WHEEL": b"Wheel-Version: 1.0\nGenerator: fixture\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
-        info + "/METADATA": f"Metadata-Version: 2.1\nName: clock-fixture\nVersion: {VERSION}\n".encode(),
+        info + "/METADATA": (
+            f"Metadata-Version: 2.1\nName: {name.replace('_', '-')}\nVersion: {VERSION}\n"
+            + "".join(f"Requires-Dist: {dep}\n" for dep in requires)
+        ).encode(),
     }
     records = []
     with ZipFile(path, "w") as wheel:
