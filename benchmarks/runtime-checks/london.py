@@ -17,12 +17,17 @@ def convert(stamp):
     wall = instant.astimezone(ZoneInfo("Europe/London"))
     return wall.strftime("%H:%M %z"), wall.fold
 """
-TEST = """
+CASES = (
+    ("2026-03-29T00:30", ("00:30 +0000", 0)),
+    ("2026-03-29T01:30", ("02:30 +0100", 0)),
+    ("2026-10-25T00:30", ("01:30 +0100", 0)),
+    ("2026-10-25T01:30", ("01:30 +0000", 1)),
+)
+TEST = f"""
 from clock_fixture import convert
-inputs = ['2026-03-29T00:30','2026-03-29T01:30','2026-10-25T00:30','2026-10-25T01:30']
+inputs, expected = zip(*{CASES!r})
 rows = list(map(convert, inputs))
-expected = [('00:30 +0000',0),('02:30 +0100',0),('01:30 +0100',0),('01:30 +0000',1)]
-if rows != expected:
+if rows != list(expected):
     raise RuntimeError(rows)
 print('London', rows)
 """

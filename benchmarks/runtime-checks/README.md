@@ -42,6 +42,21 @@ rejected unpinned, changed and missing dependency
 
 The replay uses synthetic wheels and no mirror credentials. It does not test a private route or a hosted firewall. [Check the Floo SDK network settings offline](../package-mirror/) before choosing between staging files and allowing a mirror hostname.
 
+## What if a user enters 01:30 in London?
+
+Run with Python 3.10+ and the IANA timezone database. The test reads fixed local inputs, without changing the host clock or timezone.
+
+```bash
+python3 benchmarks/runtime-checks/local_input.py
+```
+
+[local_input.py](local_input.py) reverses the four UTC examples above. It tries both [fold values](https://docs.python.org/3/library/zoneinfo.html), converts each candidate to UTC and back, then keeps the distinct instants that reproduce the input.
+
+- On March 29, 2026, neither candidate returns 01:30. Reject it even if an offset was supplied. 02:30 resolves to 01:30 UTC.
+- On October 25, 01:30 requires a choice. +0100 selects 00:30 UTC and +0000 selects 01:30 UTC. The replay rejects +0200, then checks that repeating the first choice still leaves two distinct UTC instants.
+
+This tests local resolution. A deployed calendar also needs a durable event ID and a rule for retries. The example starts no scheduler.
+
 ## Separate block and file entry failures
 
 Use Docker with the local `python:3.12-bookworm` image. The script refuses to pull an image. It starts a disposable network-disabled container with three small temporary filesystems and a read-only root.
@@ -50,7 +65,16 @@ Use Docker with the local `python:3.12-bookworm` image. The script refuses to pu
 bash benchmarks/runtime-checks/disk.sh
 ```
 
-Expect two ENOSPC errors and two peer readbacks. One mount runs out of blocks and another runs out of inodes while blocks remain. The script writes at most 32 pieces of 8 KiB per probe. This checks a local mount layout only.
+The first two probes fill a 64 KiB temporary filesystem and exhaust the file entries on a second mount. After each failure the peer mount must accept a write and return the same bytes.
+
+[The save check](disk.py) frees the probe's scratch blocks and reuses the first mount. A Python process writes revision 1 to a temporary file, flushes it and replaces the result on the same filesystem. The parent retains its digest. The next process tries to write more than 96 KiB. It exits on ENOSPC with a partial file. The peer must remain writable while the disk is full. A fresh reader rejects the partial file's digest and another verifies the committed bytes, owner, revision and total.
+
+```text
+revision=2 interrupted on ENOSPC, peer B verified
+fresh process recovered A revision=1 total=42
+```
+
+This simulates a single notebook writer with Python processes in one local container. The temporary files disappear when the container exits. For hosted acceptance, check the saved output and the other student's write separately on two Agent Computers. A saved result cannot restore live variables.
 
 ## Distinguish a failed command from a memory diagnosis
 
