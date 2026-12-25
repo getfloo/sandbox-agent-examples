@@ -122,3 +122,9 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 [Repeat the NIST Norris fit](benchmarks/calibration/) in clean Python environments and reject a changed observation before fitting.
 
 [Check a bounded export](benchmarks/export-stream/) before handing a customer the result. The 2 GB case uses arithmetic only.
+
+## Verify a job before accepting its result
+
+- [Run Chromium twice, install a locked wheel offline, and check resource failures](benchmarks/runtime-checks/).
+- [Check a language server across a failing and passing build](benchmarks/editor-recovery/#can-one-language-server-follow-two-builds).
+- [Allocate a failed attempt and retry to the same customer](benchmarks/intermittent-edit/repair-cost/#can-i-charge-failed-attempts-to-the-right-customer).

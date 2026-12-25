@@ -135,3 +135,17 @@ The [published rates](https://getfloo.com/docs/guides/sandbox-sizes#pricing) are
 - One accepted repair takes 0.00155 compute credits. A failed window followed by a second identical 240-second window doubles both worker and child usage for one accepted result. Workspace storage, model tokens, hosting, plan fees and included credits are separate.
 
 Ask your agent to move the effective downsize to second 24. Explain which meter check rejects that history and why neither export alone proves time attached. [Check the SDK requests locally](../../sdk-preflight/#does-my-first-command-clean-up-after-a-failure).
+
+## Can I charge failed attempts to the right customer?
+
+From the repository root with Python 3.10 or later:
+
+```bash
+(
+  cd benchmarks/intermittent-edit/repair-cost
+  python3 jobs.py
+  python3 -m unittest -v test_jobs
+)
+```
+
+Five checks exercise synthetic line items in one settled shared window. A's failure and retry total USD 0.0035, B's attempt USD 0.0015. The worker, unrelated IDs and unallocated storage stay separate. The sample assumes a trusted mapping from globally unique job IDs to customers, one Agent Computer per attempt and at least one accepted task in the batch. It requires exact line totals and stops for rounding differences. Keep workspace storage separate from paused memory. A policy for splitting shared costs is an application decision.

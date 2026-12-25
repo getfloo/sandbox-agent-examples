@@ -41,3 +41,13 @@ The permit is an application rule. It gates reads in this example, with a fixed 
 This local check exercises no hosted tunnel, standby, VM pause, host restart, billing or latency. See [Floo's documented state boundaries](https://getfloo.com/docs/guides/sandbox-performance#what-survives-between-commands).
 
 > Agent prompt: Run both replays. Identify which process owns the unsaved text, what survives the first restart and what keeps the second worker from taking a slot too early. Show the failing check if the saved revision changes.
+
+## Can one language server follow two builds?
+
+With Python 3.10+, clangd and cc on arm64 or x86-64 macOS or Linux, run this from the repository root.
+
+```bash
+python3 benchmarks/editor-recovery/builds.py
+```
+
+One clangd process sees document versions 2 and 3 through the same pipes. The first binary returns 1 for 41. The second returns 0 for 42. Each JSON line includes the compiler target triple, reported machine, target macro and binary SHA-256. A machine/target mismatch stops the check. Matching labels cannot rule out emulation. Confirm native worker placement separately.
