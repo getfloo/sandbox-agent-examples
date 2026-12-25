@@ -12,6 +12,8 @@ Runnable examples, fixed inputs, and the artifacts behind sandbox comparisons.
 
 [Let an agent read one report](benchmarks/report-access/). Check what the SDK sends and deny other operations before contacting the API.
 
+[Build an image and test a Postgres migration with Docker Compose](benchmarks/disposable-compose/). Confirm the failed attempt and the clean retry both release their local resources.
+
 [Test an external pull request](benchmarks/external-pr/). Check read-only inputs, cancellation, bounded ZIP reports and separate approval for integration.
 
 [Check SDK compatibility before the first run](benchmarks/sdk-preflight/). Reproduce two version errors and verify Python and Node output locally.
