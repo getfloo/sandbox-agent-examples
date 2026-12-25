@@ -26,13 +26,21 @@ The script checks both platform recipes from floo-sandbox 0.7.0 against the pinn
 
 ## Install only approved wheels
 
-Use Python 3.12 with pip and system timezone data. The script builds one synthetic wheel locally, installs it from a directory with index access disabled, then rejects a changed wheel and an absent wheel in fresh targets. Never generate your approval hash from an untrusted download.
+Use Python 3.12 with pip and system timezone data on Linux or macOS. The first script checks one wheel. The second checks an app and its dependency in fresh targets. Never generate your approval hash from an untrusted download.
 
 ```bash
 python3 benchmarks/runtime-checks/london.py
+python3 benchmarks/runtime-checks/wheelhouse.py
 ```
 
-The March 29, 2026 inputs skip 01:30. The October 25 inputs both display 01:30 with different offsets and folds. This checks the consumer of staged files only. Mirror access and hosted egress policy need separate evidence.
+The March 29, 2026 inputs skip 01:30. The October 25 inputs both display 01:30 with different offsets and folds. [wheelhouse.py](wheelhouse.py) runs pip download against a local directory standing in for a mirror, renames the directory, then installs from the staged files alone. The application requires clock-fixture 1.0 or later. The approved lock pins both packages to 1.0 with SHA-256 hashes. A Python audit hook stops pip on socket connect or address lookup.
+
+```text
+2 staged, 2 installed, London fold=1
+rejected unpinned, changed and missing dependency
+```
+
+The replay uses synthetic wheels and no mirror credentials. It does not test a private route or a hosted firewall. [Check the Floo SDK network settings offline](../package-mirror/) before choosing between staging files and allowing a mirror hostname.
 
 ## Separate block and file entry failures
 

@@ -149,3 +149,26 @@ From the repository root with Python 3.10 or later:
 ```
 
 Five checks exercise synthetic line items in one settled shared window. A's failure and retry total USD 0.0035, B's attempt USD 0.0015. The worker, unrelated IDs and unallocated storage stay separate. The sample assumes a trusted mapping from globally unique job IDs to customers, one Agent Computer per attempt and at least one accepted task in the batch. It requires exact line totals and stops for rounding differences. Keep workspace storage separate from paused memory. A policy for splitting shared costs is an application decision.
+
+## What if two customers submit job 42?
+
+Use Python 3.10+ from the repository root.
+
+```bash
+(
+  set -e
+  cd benchmarks/intermittent-edit/repair-cost
+  python3 dispatch.py
+  python3 -m unittest -v test_jobs test_dispatch
+)
+```
+
+[dispatch.py](dispatch.py) joins saved dispatch records to three attempt IDs after the synthetic export loses all three app IDs, names and tags. The coordinator assigns each job a unique internal ID. The external number is a display label. A retry keeps the same internal ID and customer. Keep the dispatch records in trusted storage outside the job.
+
+```text
+A 42 shipping direct USD 0.0035
+B 42 discount direct USD 0.0015
+worker 0.0010 other 0.0040 unallocated 0.0005
+```
+
+Expect 12 tests. The failure stays with A even after reordering both inputs. Missing, duplicate, extra and conflicting records stop reconciliation. The fixture simulates deletion by clearing metadata. It assumes a trusted coordinator and measures no real usage. If the original identity was never saved, flag the amount for reconciliation instead of matching a reused label.
