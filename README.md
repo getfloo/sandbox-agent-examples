@@ -116,3 +116,9 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 ## Seeded database integration
 
 [Run a local app and PostgreSQL](benchmarks/seeded-postgres/) to catch a migration that fails on old data, verify the corrected response and reject reused state.
+
+## Reproducible analysis and delivery
+
+[Repeat the NIST Norris fit](benchmarks/calibration/) in clean Python environments and reject a changed observation before fitting.
+
+[Check a bounded export](benchmarks/export-stream/) before handing a customer the result. The 2 GB case uses arithmetic only.
