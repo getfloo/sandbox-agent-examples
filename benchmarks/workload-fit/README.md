@@ -23,6 +23,23 @@ Expect three tests. The [caller](excel.py) creates two real Excel files with one
 
 The example rejects formulas, errors and invalid field types. It assumes small trusted files. It does not evaluate formulas, clean untrusted archives or choose which duplicate to pay. A trusted caller records owner and SHA-256 of both inputs and the exact exported bytes. Changing both matching amounts leaves the exceptions unchanged but invalidates that record. Store approval separately and check the current caller's permission before download.
 
+### How does the caller get the workbook after cleanup?
+
+Use the same [Excel worker](excel.py) with the [Floo SDK caller](excel_caller.py). Run these commands in a fresh checkout with uv.
+
+```bash
+uv run --no-project --python 3.12 --with openpyxl==3.1.5 --with XlsxWriter==3.3.7 --with floo-sandbox==0.7.0 python -B benchmarks/workload-fit/check_excel_caller.py
+uv run --no-project --python 3.12 --with openpyxl==3.1.5 --with XlsxWriter==3.3.7 --with floo-sandbox==0.7.0 python -B benchmarks/workload-fit/check_excel_caller.py --sample
+```
+
+Expect seven tests and a new `exceptions.xlsx` in the current directory. The sample refuses to overwrite a file. It uses XlsxWriter for both inputs and reopens all ten output rows after removing the job directory. The [tests](check_excel_caller.py) also check that two left rows and three right rows with the same ID return five source rows.
+
+The replay uses the published SDK filesystem methods with a local session. It checks the command signature and runs the worker in a local subprocess. It does not start a hosted machine or test network isolation.
+
+For a hosted job, pass `collect(sb, left, right)` a fresh Agent Computer with Python and openpyxl installed and two trusted workbook byte strings. Request `block_network=True` at creation. The caller owns cleanup and must end the Agent Computer in a `finally` block. Hosted runs use credits.
+
+The helper caps each input and the output at 2 MiB. It checks the exit code before reading the result, compares the byte count with the reported size and verifies the sheet and headers. Keep the returned bytes outside the Agent Computer. These checks assume a trusted worker and small files. They do not authenticate the report or limit the size of expanded archives.
+
 ## What did a three-second command consume?
 
 Use Docker with a local Linux engine and the pinned Python 3.12 Bookworm image. If absent, fetch the image once with Docker. The test uses a disposable container with no network and a temporary filesystem. It never modifies host settings.
