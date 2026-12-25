@@ -22,6 +22,24 @@ The validation scores are 2, 3, 4, 4 and 3. A tie and a regression leave the fir
 
 This local demonstration serializes scoring in one transaction for a small, fixed workload. It removes the temporary database at the end. For longer work, run the candidate outside the transaction, store its output privately and check the parent again when recording the decision. The application must provide durable storage and recovery. A decision can be recorded once even if evaluation had to run twice.
 
+## Can two experiments claim the same validation result?
+
+Run the concurrent version from the same directory.
+
+```bash
+python3 -B benchmarks/experiment-recovery/race.py
+```
+
+A trusted evaluator scores a fixed program before taking the write lock. It stores the result with the experiment, trial, parent, source digest and validation definition. Four processes try to publish that result in a temporary SQLite database for one experiment.
+
+```text
+4 deliveries: 1 committed before exit, 1 replay, 2 rejected
+restart: baseline plus one improvement, validation 4/4
+final test 3/3 after selection
+```
+
+One writer exits after commit. Its duplicate reads back the decision. A different experiment and a different program that also scored 4/4 cannot claim the result. Reopening the database finds exactly two rows, including the 2/4 baseline. The final cases run only against the saved winner. This checks application logic using trusted local programs. It does not isolate untrusted code or run a hosted job.
+
 ## Grade one patch twice without mounting the answer key
 
 Use Git, Python 3.10+ and Docker running local Linux containers. Verify the engine is local before running. Download the pinned public Python image first if it is absent.

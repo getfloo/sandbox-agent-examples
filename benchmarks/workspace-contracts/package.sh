@@ -30,7 +30,8 @@ git commit -qm base
 base=$(git rev-parse HEAD)
 git archive "$base" -- packages/tax | tar -x -C "$root"
 cd "$root/packages/tax"
-test ! -e ../../unrelated && test ! -e ../../.git
+test ! -e ../../unrelated
+test ! -e ../../.git
 test "$(readlink current)" = Rate.py
 test ! -e lib/version
 if python3 -B run 2> "$root/error"; then exit 1; fi
@@ -61,3 +62,54 @@ test "$(cat packages/tax/lib/version)" = two
 test "$(packages/tax/current)" = 42
 test "$(cat unrelated/marker)" = excluded
 echo "CI verified link, executable, submodule and output 42"
+
+# Commit a case-only rename and an explicit dependency outside packages/tax.
+git mv packages/tax/Rate.py packages/tax/rename.tmp
+git mv packages/tax/rename.tmp packages/tax/rate.py
+mkdir -p shared/fees
+echo 'offset = 5' > shared/fees/adjust.py
+echo excluded > shared/fees/private.txt
+sha256sum shared/fees/adjust.py > packages/tax/dependency.sha256
+cat > packages/tax/run <<'PY'
+#!/usr/bin/env python3
+from rate import rate
+from adjust import offset
+print(rate + offset)
+PY
+git add packages/tax shared/fees
+git commit -qm 'rename module and import a shared helper'
+selected=$(git rev-parse HEAD)
+echo 'offset = 500' > shared/fees/adjust.py
+
+# Compare a partial export, a dirty overlay and a fresh export of the same revision.
+mkdir "$root/partial" "$root/overlay" "$root/fresh"
+git archive "$selected" -- packages/tax | tar -x -C "$root/partial"
+git archive "$base" -- packages/tax | tar -x -C "$root/overlay"
+for dest in overlay fresh; do
+  git archive "$selected" -- packages/tax shared/fees/adjust.py | tar -x -C "$root/$dest"
+done
+
+check_package() (
+  cd "$1"
+  PYTHONPATH="$PWD/shared/fees" python3 -BS packages/tax/run
+)
+if check_package "$root/partial" 2>"$root/missing"; then exit 1; fi
+grep -q "No module named 'adjust'" "$root/missing"
+test "$(check_package "$root/overlay")" = 47
+test -f "$root/overlay/packages/tax/Rate.py"
+test -f "$root/overlay/packages/tax/rate.py"
+echo "missing dependency rejected, overlay passed with stale Rate.py"
+
+cd "$root/fresh"
+test ! -e .git
+test ! -e unrelated
+test ! -e shared/fees/private.txt
+test ! -e packages/tax/Rate.py
+test -f packages/tax/rate.py
+sha256sum -c packages/tax/dependency.sha256
+test "$(check_package "$root/fresh")" = 47
+echo "fresh export: only rate.py, pinned helper, output 47"
+echo 'offset = 500' > shared/fees/adjust.py
+if sha256sum -c packages/tax/dependency.sha256 > "$root/check" 2>&1; then exit 1; fi
+grep -q "^shared/fees/adjust.py: FAILED$" "$root/check"
+echo "changed helper rejected before rerun"

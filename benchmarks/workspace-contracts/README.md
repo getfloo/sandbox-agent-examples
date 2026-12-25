@@ -21,6 +21,8 @@ The script refuses to pull an image. It uses two disposable containers with read
 1. A trusted local Git repository exports only `packages/tax`. Its `Rate.py` fails a lowercase import. The corrected command returns 42. A second checkout applies an indexed diff and checks the link target, executable bit and submodule commit before running the command. Submodule contents come from a separate local repository. The file transport is enabled for the two synthetic submodule operations only. Never run these steps on untrusted input.
 2. The second container builds two synthetic wheel versions and installs into 100 separate targets. After the final install, fresh Python processes import 50 copies of each version. No learner gets a live VM here. Directories in one container provide no security separation. The test checks package layout, not concurrent startup capacity.
 
+The first container also tests a second revision. The package alone fails because it now imports `shared/fees/adjust.py`. Exporting that file from the same commit excludes its sibling and ignores an uncommitted edit. An overlay onto the old tree prints `47` but leaves both spellings of the renamed module. A fresh export has only `rate.py`, verifies the helper digest and prints `47`. Changing the helper fails verification before another run. The fixture uses a small local archive and measures no hosted transfer or storage.
+
 ## Which edit reached the browser?
 
 Use Python 3.12 with Playwright 1.58.0 and the matching Chromium installed, plus Node 22 or later.

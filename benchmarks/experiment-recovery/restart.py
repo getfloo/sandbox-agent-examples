@@ -47,14 +47,35 @@ def winner(db):
     return row
 
 
+def final_score(source):
+    return score(source, [(2, 1), (8, 1), (-1, 0)])
+
+
+def definition_id():
+    return digest(json.dumps([RUBRIC, VALIDATION]).encode())
+
+
+def initialize(db):
+    db.executescript("""
+      CREATE TABLE log(trial TEXT PRIMARY KEY, parent TEXT, revision TEXT,
+                       definition TEXT, score INTEGER, accepted INTEGER);
+      CREATE TABLE best(id INTEGER PRIMARY KEY, source BLOB, revision TEXT, score INTEGER);
+    """)
+
+
 def submit(path, trial, parent, cutoff, stop):
     source = candidate(cutoff)
-    revision = digest(source)
-    definition = digest(json.dumps([RUBRIC, VALIDATION]).encode())
     db = sqlite3.connect(path)
-    db.execute("BEGIN IMMEDIATE")
-    # This tiny local example serializes evaluation. A production worker can
-    # grade outside the transaction and recheck the parent before publishing.
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        return decide(db, trial, parent, source, definition_id(),
+                      lambda: score(source, VALIDATION), stop)
+    finally:
+        db.close()
+
+
+def decide(db, trial, parent, source, definition, measure, stop):
+    revision = digest(source)
     previous = db.execute("SELECT parent, revision, definition, score, accepted FROM log WHERE trial=?",
                           (trial,)).fetchone()
     if previous:
@@ -67,7 +88,7 @@ def submit(path, trial, parent, cutoff, stop):
     _, current, high = winner(db)
     if current != parent:
         raise ValueError("stale parent")
-    points = score(source, VALIDATION)
+    points = measure()
     accepted = points > high
     db.execute("INSERT INTO log VALUES (?,?,?,?,?,?)",
                (trial, parent, revision, definition, points, accepted))
@@ -85,11 +106,7 @@ def replay():
     with TemporaryDirectory() as directory:
         path = Path(directory) / "history.sqlite"
         db = sqlite3.connect(path)
-        db.executescript("""
-          CREATE TABLE log(trial TEXT PRIMARY KEY, parent TEXT, revision TEXT,
-                           definition TEXT, score INTEGER, accepted INTEGER);
-          CREATE TABLE best(id INTEGER PRIMARY KEY, source BLOB, revision TEXT, score INTEGER);
-        """)
+        initialize(db)
 
         def run(trial, parent, cutoff, stop="normal", expected=0):
             child = subprocess.run(
@@ -134,7 +151,7 @@ def replay():
             raise AssertionError(decisions)
         source, _, _ = winner(db)
         db.close()
-        if score(source, [(2, 1), (8, 1), (-1, 0)]) != 3:
+        if final_score(source) != 3:
             raise AssertionError("final test failed")
         print("5 decisions, 3 accepted including baseline, final test 3/3")
 
