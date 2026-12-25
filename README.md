@@ -130,3 +130,8 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 - [Run Chromium twice, install a locked wheel offline, and check resource failures](benchmarks/runtime-checks/).
 - [Check a language server across a failing and passing build](benchmarks/editor-recovery/#can-one-language-server-follow-two-builds).
 - [Allocate a failed attempt and retry to the same customer](benchmarks/intermittent-edit/repair-cost/#can-i-charge-failed-attempts-to-the-right-customer).
+
+## Which workspace receives the result?
+
+- [Transfer a package, check a real watcher event and test replacement inventory](benchmarks/workspace-contracts/).
+- [Recover 1,000 CPU grades after a lost acknowledgement](benchmarks/cpu-rollouts/#what-if-the-acknowledgement-disappears-after-a-retry-commits).
