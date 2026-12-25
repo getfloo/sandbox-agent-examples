@@ -6,6 +6,8 @@ Runnable examples, fixed inputs, and the artifacts behind sandbox comparisons.
 
 [Check Aider editor saves](benchmarks/aider-watch/). Compare file notifications with polling and inspect which revision reaches the prompt before calling a model.
 
+[Reconnect to a Jupyter kernel](benchmarks/kernel-replay/). Compare an unsaved DataFrame with a verified CSV after a kernel restart.
+
 ## Intermittent coding workload
 
 ```sh
@@ -117,7 +119,7 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 ## Seeded database integration
 
-[Run a local app and PostgreSQL](benchmarks/seeded-postgres/) to catch a migration that fails on old data, verify the corrected response and reject reused state.
+[Run a local app and PostgreSQL](benchmarks/seeded-postgres/) to catch a migration that fails on old data, verify the corrected response and check two overlapping attempts with the same request ID.
 
 ## Reproducible analysis and delivery
 
