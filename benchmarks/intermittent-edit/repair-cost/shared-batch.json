@@ -1,0 +1,12 @@
+{
+  "exclusive_window": false,
+  "app_id": "11111111-1111-4111-8111-111111111111",
+  "start": "2026-12-10T10:00:00Z",
+  "end": "2026-12-10T11:00:00Z",
+  "workers": ["sb-loop"],
+  "attempts": [
+    {"sandbox_id": "sb-failed", "task": "shipping", "accepted": false},
+    {"sandbox_id": "sb-retry", "task": "shipping", "accepted": true},
+    {"sandbox_id": "sb-pass", "task": "discount", "accepted": true}
+  ]
+}
