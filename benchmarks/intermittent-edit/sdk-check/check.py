@@ -9,6 +9,7 @@ import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from zipfile import ZipFile, ZipInfo
 from unittest.mock import patch
 
 from connectrpc.code import Code
@@ -24,8 +25,15 @@ import httpx
 from protobuf import Oneof
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from artifact import save_result
 from adapters import E2BWorkspace, FlooWorkspace
 from replay import FIXTURE, run_replay, verify_patch
+
+
+# Golden archive for the pinned shipping repair, independent of the download.
+SIZE = 303
+DIGEST = "91d9cec99f54f5abc7b886776e84eb7af3f76c91d76a24031ee1115ba1b582ef"
 
 
 def event(field, value):
@@ -46,6 +54,9 @@ class Local:
 
     def file(self, path, data=None):
         name = path.removeprefix("/work/")
+        if path == "/work/result.zip" and data is None:
+            self.files.append((self.now, name, None))
+            return (self.root / name).read_bytes()
         if name not in ("shipping.py", "check.py") or path != "/work/" + name:
             raise AssertionError(path)
         self.files.append((self.now, name, data))
@@ -57,13 +68,25 @@ class Local:
 
     def execute(self):
         self.runs.append(self.now)
-        return subprocess.run([sys.executable, "-B", "check.py"], cwd=self.root,
+        proc = subprocess.run([sys.executable, "-B", "check.py"], cwd=self.root,
                               capture_output=True, timeout=5)
+        if proc.returncode == 0:
+            # Local CI packaging step. Fixed metadata gives the same bytes across runs.
+            with ZipFile(self.root / "result.zip", "w") as archive:
+                for name, data in (("shipping.py", (self.root / "shipping.py").read_bytes()),
+                                   ("result.txt", proc.stdout)):
+                    info = ZipInfo(name)
+                    info.create_system = 3
+                    archive.writestr(info, data)
+        return proc
 
     def http(self, request):
         path = request.url.params["path"]
         if request.method == "GET":
-            return httpx.Response(200, content=self.file(path))
+            try:
+                return httpx.Response(200, content=self.file(path))
+            except FileNotFoundError:
+                return httpx.Response(404, json={"message": "no artifact"})
         assert request.method == "POST"
         raw = b"Content-Type: " + request.headers["content-type"].encode() + b"\r\n\r\n"
         part, = BytesParser().parsebytes(raw + request.content).get_payload()
@@ -159,7 +182,92 @@ def seed(ws):
         ws.write(name, (FIXTURE / name).read_text())
 
 
+def build_result(ws, local):
+    diff = run_replay(ws, lambda record: None, lambda: local.now, local.sleep)
+    verify_patch(diff)
+    return (local.root / "result.zip").read_bytes()
+
+
 class Adapters(unittest.TestCase):
+    def test_zip_survives_owner_cleanup(self):
+        for provider in ("floo", "e2b"):
+            with self.subTest(provider=provider), TemporaryDirectory() as out:
+                target = Path(out) / "saved.zip"
+                with owned(provider) as (ws, local):
+                    original = build_result(ws, local)
+                    save_result(ws, target, SIZE, DIGEST)
+                    self.assertEqual(local.cleanup, [])
+                    self.assertEqual(local.runs, [0, 0, 60])
+                    self.assertEqual(ws.read("check.py"), (FIXTURE / "check.py").read_text())
+                self.assertEqual(local.cleanup, ["terminate" if provider == "floo" else "kill"])
+                self.assertFalse(local.root.exists())
+                self.assertEqual(target.read_bytes(), original)
+                with ZipFile(target) as archive:
+                    self.assertEqual(archive.read("result.txt"), b"3 cases passed\n")
+                    self.assertEqual(archive.read("shipping.py"),
+                                     (FIXTURE / "shipping.py").read_bytes().replace(b"> 5000", b">= 5000"))
+
+    def test_bad_download_preserves_previous_copy_and_borrowed_handle(self):
+        for provider in ("floo", "e2b"):
+            with self.subTest(provider=provider), TemporaryDirectory() as out:
+                target = Path(out) / "saved.zip"
+                target.write_bytes(b"prior")
+                with owned(provider) as (ws, local):
+                    original = build_result(ws, local)
+                    for bad, error in ((original[:-1], "length"), (b"X" + original[1:], "digest")):
+                        (local.root / "result.zip").write_bytes(bad)
+                        with self.assertRaisesRegex(ValueError, error):
+                            save_result(ws, target, SIZE, DIGEST)
+                        self.assertEqual(target.read_bytes(), b"prior")
+                        self.assertEqual(list(Path(out).iterdir()), [target])
+                        self.assertEqual(local.cleanup, [])
+                    (local.root / "result.zip").write_bytes(original)
+                    save_result(ws, target, SIZE, DIGEST)
+                    self.assertEqual(local.runs, [0, 0, 60])
+                self.assertEqual(target.read_bytes(), original)
+                self.assertEqual(len(local.cleanup), 1)
+
+    def test_failed_local_readback_preserves_previous_copy(self):
+        real_write = Path.write_bytes
+
+        def short_write(path, data):
+            return real_write(path, data[:-1])
+
+        with TemporaryDirectory() as out, owned("floo") as (ws, local):
+            build_result(ws, local)
+            target = Path(out) / "saved.zip"
+            target.write_bytes(b"prior")
+            with patch.object(Path, "write_bytes", short_write):
+                with self.assertRaisesRegex(OSError, "local copy changed"):
+                    save_result(ws, target, SIZE, DIGEST)
+            self.assertEqual(target.read_bytes(), b"prior")
+            self.assertEqual(list(Path(out).iterdir()), [target])
+            self.assertEqual(local.cleanup, [])
+
+    def test_failed_command_has_no_zip(self):
+        for provider, error in (("floo", floo.exception.SandboxFilesystemNotFoundError),
+                                ("e2b", e2b.FileNotFoundException)):
+            with self.subTest(provider=provider), TemporaryDirectory() as out:
+                with owned(provider) as (ws, local):
+                    seed(ws)
+                    self.assertEqual(ws.test()[0], 1)
+                    with self.assertRaises(error):
+                        save_result(ws, Path(out) / "saved.zip", SIZE, DIGEST)
+                    self.assertEqual(list(Path(out).iterdir()), [])
+                    self.assertEqual(local.cleanup, [])
+                self.assertEqual(len(local.cleanup), 1)
+
+    def test_verified_copy_survives_unconfirmed_cleanup(self):
+        for provider, fault in (("floo", "lost"), ("e2b", "missing")):
+            with self.subTest(provider=provider), TemporaryDirectory() as out:
+                target = Path(out) / "saved.zip"
+                with self.assertRaisesRegex(RuntimeError, "cleanup"):
+                    with owned(provider, fault) as (ws, local):
+                        original = build_result(ws, local)
+                        save_result(ws, target, SIZE, DIGEST)
+                self.assertEqual(target.read_bytes(), original)
+                self.assertEqual(len(local.cleanup), 1)
+
     def test_same_diff_and_file_order(self):
         traces = []
         for provider in ("floo", "e2b"):
@@ -238,4 +346,5 @@ if __name__ == "__main__":
     print("floo-sandbox", version("floo-sandbox"), "and e2b", version("e2b"))
     print("local commands: 1, 1, 0 | clean reapplication: 3 cases passed")
     print("sha256", sha256((FIXTURE / "expected.diff").read_bytes()).hexdigest())
+    print("verified ZIP after local cleanup:", SIZE, "bytes", DIGEST)
     print("mock deadlines: Floo -1 | E2B TimeoutException | owner cleanup requested")
