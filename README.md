@@ -10,6 +10,8 @@ Runnable examples, fixed inputs, and the artifacts behind sandbox comparisons.
 
 [Reconcile Excel duplicates and measure a short Linux test](benchmarks/workload-fit/). Check exact workbook rows, process memory, native dependencies and crash artifacts.
 
+[Recover a winning program and grade the same patch twice](benchmarks/experiment-recovery/). Interrupt a controller on both sides of a commit and keep expected answers outside disposable task containers.
+
 [Let an agent read one report](benchmarks/report-access/). Check what the SDK sends and deny other operations before contacting the API.
 
 [Build an image and test a Postgres migration with Docker Compose](benchmarks/disposable-compose/). Confirm the failed attempt and the clean retry both release their local resources.
