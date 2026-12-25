@@ -4,13 +4,7 @@ Run each section from the repository root. These local checks use synthetic data
 
 ## Can I reuse an unsaved DataFrame after five minutes?
 
-With uv, run:
-
-```bash
-uv run --no-project --python 3.12 --with pandas==2.3.3 python -IB benchmarks/job-boundaries/frame.py --wait 300
-```
-
-Omit `--wait 300` for an immediate check. The first request creates an unsaved column and a random marker. The second reads both without reconstructing them. The object identity must match and the change must be -400. A fresh interpreter gets the original CSV without either field. This test keeps a local process running. It does not pause a virtual machine.
+Run the [Jupyter replay](../kernel-replay/) with `WAIT_FIVE_MINUTES=1` to compare a new client on the same kernel with a fresh kernel.
 
 ## Which ports and terminal operations does the client request?
 

@@ -138,6 +138,30 @@ def approve(address, revision):
 
 
 class Integration(unittest.TestCase):
+    def test_overlapping_attempts_with_the_same_request_id(self):
+        class FailedAttempt(Exception):
+            pass
+
+        with postgres() as first, app(first) as live:
+            first(FIX)
+            expected = dict(OLD, revision=1)
+            with self.assertRaises(FailedAttempt):
+                with postgres() as second, app(second) as other:
+                    other_data = Path(second("SHOW data_directory").stdout.strip())
+                    self.assertTrue(other_data.is_dir())
+                    self.assertNotEqual(live, other)
+                    self.assertEqual(read(live), expected)
+                    self.assertEqual(read(other), OLD)
+                    second("UPDATE requests SET status='rejected' WHERE id=7")
+                    self.assertEqual(read(other), dict(OLD, status="rejected"))
+                    self.assertEqual(read(live), expected)
+                    raise FailedAttempt()
+
+            self.assertFalse(other_data.exists())
+            with self.assertRaises(ConnectionRefusedError):
+                read(other)
+            self.assertEqual(read(live), expected)
+
     def test_bad_migration_preserves_the_old_response(self):
         with postgres() as sql, app(sql) as address:
             self.assertEqual(read(address), OLD)
