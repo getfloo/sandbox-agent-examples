@@ -1,0 +1,27 @@
+services:
+  db:
+    image: postgres:16-alpine
+    pull_policy: never
+    environment:
+      POSTGRES_PASSWORD: local-example-only
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - data:/var/lib/postgresql/data
+  report:
+    image: ${REPORT_IMAGE:?Use check.py to build a local image}
+    pull_policy: never
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: local-example-only
+      PGCONNECT_TIMEOUT: "5"
+networks:
+  default:
+    internal: true
+volumes:
+  data:
