@@ -5,7 +5,8 @@ from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import version
 from unittest.mock import patch
 
-from smolagents import CodeAgent, Model
+from smolagents import CodeAgent, InferenceClientModel, Model
+from smolagents.local_python_executor import LocalPythonExecutor
 from smolagents.models import ChatMessage, MessageRole
 
 from executor import FlooExecutor, SessionEnded
@@ -44,6 +45,29 @@ class Sessions(unittest.TestCase):
                        max_steps=2, verbosity_level=-1) as agent:
             self.assertEqual(agent.run("Add the rows", additional_args={"rows": [40, 50]}), 90)
             self.assertEqual(service.calls.count("stdin"), 3)
+        self.check_closed(service)
+
+    @patch.object(InferenceClientModel, "create_client", return_value=None)
+    def test_restore_requires_explicit_executor(self, _client):
+        original, service = self.start()
+        model = InferenceClientModel(model_id="fixture", token="offline")
+        with CodeAgent(tools=[], model=model, executor=original) as agent:
+            self.assertIs(agent.python_executor, original)
+            config = agent.to_dict()
+        self.check_closed(service)
+
+        # Only round-trip our own fixture. Never dispatch a step on the fallback.
+        self.assertEqual(config["executor_type"], "local")
+        with CodeAgent.from_dict(config) as default:
+            self.assertIsInstance(default.python_executor, LocalPythonExecutor)
+
+        fresh, service = self.start()
+        with CodeAgent.from_dict(config, executor=fresh) as restored:
+            self.assertIs(restored.python_executor, fresh)
+            self.assertIsNot(fresh, original)
+            restored.python_executor.send_variables({"rows": [40, 50]})
+            restored.python_executor(UPDATE)
+            self.assertEqual(restored.python_executor(FINISH).output, 90)
         self.check_closed(service)
 
     def test_unsupported_inputs(self):
