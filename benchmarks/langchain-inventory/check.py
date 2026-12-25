@@ -32,7 +32,7 @@ else:
 
 
 @asynccontextmanager
-async def inventory():
+async def inventory(alter=None):
     """The adapter and HTTP transport are real. App rows and access are synthetic."""
     apps = [{"id": "a", "name": "North"}, {"id": "b", "name": "West"}]
     if NATIVE:
@@ -46,11 +46,16 @@ async def inventory():
         )
 
     @fixture.tool()
-    def list_apps(org_id: str) -> dict:
-        """Return the example org's one page of visible apps."""
+    def list_apps(org_id: str, page: int = 1, per_page: int = 20) -> dict:
+        """Return one page of visible apps."""
         if org_id != "demo":
             raise ValueError("wrong org")
-        return {"apps": apps, "total": len(apps)}
+        start = (page - 1) * per_page
+        result = {"apps": apps[start : start + per_page], "total": len(apps),
+                  "page": page, "per_page": per_page}
+        if alter:
+            alter(result)
+        return result
 
     @fixture.tool()
     def list_orgs() -> dict:
@@ -117,10 +122,34 @@ async def follow_up(tool, saved, approval, reader, org, revision):
     if sha256(payload).hexdigest() != approval[3]:
         return None
     ids = json.loads(payload)
-    blocks = await tool.ainvoke({"org_id": org})
-    page = json.loads(blocks[0]["text"])
-    visible = {item["id"]: item["name"] for item in page["apps"]}
-    if page["total"] != len(visible) or not all(key in visible for key in ids):
+    # Bound how much work one restore may do, even on inconsistent replies.
+    page_size, max_pages = 20, 5
+    visible, total = {}, None
+    for number in range(1, max_pages + 1):
+        blocks = await tool.ainvoke(
+            {"org_id": org, "page": number, "per_page": page_size}
+        )
+        page = json.loads(blocks[0]["text"])
+        if page.get("page") != number or page.get("per_page") != page_size:
+            return None
+        if total is None:
+            total = page.get("total")
+        if (
+            type(total) is not int
+            or not 0 <= total <= page_size * max_pages
+            or page.get("total") != total
+        ):
+            return None
+        rows = page.get("apps")
+        if not isinstance(rows, list) or len(rows) != min(page_size, total - len(visible)):
+            return None
+        for item in rows:
+            if item["id"] in visible:
+                return None
+            visible[item["id"]] = item["name"]
+        if len(visible) == total:
+            break
+    if not all(key in visible for key in ids):
         return None
     return [visible[key] for key in ids]
 
@@ -168,6 +197,47 @@ class Shortlist(unittest.IsolatedAsyncioTestCase):
                     tools[0], saved, approval, "reader-7", "demo", 2
                 )
                 self.assertIsNone(value)
+
+    async def paged(self, alter=None, count=21):
+        with TemporaryDirectory() as folder:
+            saved = Path(folder) / "shortlist.json"
+            saved.write_bytes(b'["b","a"]')
+            approval = ("reader-7", "demo", 2, sha256(saved.read_bytes()).hexdigest())
+            async with inventory(alter) as apps, discover(["list_apps"]) as tools:
+                apps[1:1] = [{"id": str(i), "name": "Other"} for i in range(count - 2)]
+                return await follow_up(tools[0], saved, approval, "reader-7", "demo", 2)
+
+    async def test_saved_id_on_second_page(self):
+        seen = []
+        result = await self.paged(lambda page: seen.append(page["page"]))
+        self.assertEqual(result, ["West", "North"])
+        self.assertEqual(seen, [1, 2])
+
+    async def test_inconsistent_second_page(self):
+        # Keep both saved IDs visible even when a different ID is duplicated.
+        duplicate = [{"id": "0", "name": "Other"}, {"id": "b", "name": "West"}]
+        for bad in (
+            {"total": 21}, {"page": 1}, {"per_page": 10},
+            {"apps": duplicate[1:]}, {"apps": duplicate},
+        ):
+            def change(page):
+                if page["page"] == 2:
+                    page.update(bad)
+
+            with self.subTest(bad=bad):
+                self.assertIsNone(await self.paged(change, count=22))
+
+    async def test_page_budget(self):
+        seen = []
+
+        def record(page):
+            seen.append(page["page"])
+
+        self.assertEqual(await self.paged(record, count=100), ["West", "North"])
+        self.assertEqual(seen, [1, 2, 3, 4, 5])
+        seen.clear()
+        self.assertIsNone(await self.paged(record, count=101))
+        self.assertEqual(seen, [1])
 
     async def test_unavailable_tool(self):
         async with inventory():
