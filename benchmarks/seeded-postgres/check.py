@@ -62,6 +62,27 @@ def app(sql):
         def log_message(self, *args):
             pass
 
+        def do_POST(self):
+            if self.path != "/requests/7/approve":
+                self.send_error(404)
+                return
+            if self.headers.get("If-Match") != '"1"':
+                self.send_error(412)
+                return
+            # One SQL statement links the transition and its event, even on retry.
+            row = sql("""
+                WITH changed AS (
+                    UPDATE requests SET status='approved', revision=revision+1
+                    WHERE id=7 AND revision=1 AND status='pending' RETURNING id
+                ), recorded AS (
+                    INSERT INTO history (request_id,event)
+                    SELECT id, 'approved' FROM changed RETURNING request_id
+                )
+                SELECT count(*) FROM recorded;
+            """).stdout.strip()
+            self.send_response(204 if row == "1" else 412)
+            self.end_headers()
+
         def do_GET(self):
             if self.path != "/requests/7":
                 self.send_error(404)
@@ -74,6 +95,9 @@ def app(sql):
             """).stdout.encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
+            revision = json.loads(result).get("revision")
+            if revision is not None:
+                self.send_header("ETag", f'"{revision}"')
             self.end_headers()
             self.wfile.write(result)
 
@@ -94,7 +118,21 @@ def read(address):
         response = client.getresponse()
         if response.status != 200:
             raise RuntimeError(response.status)
-        return json.loads(response.read())
+        row = json.loads(response.read())
+        if "revision" in row and response.getheader("ETag") != '"%d"' % row["revision"]:
+            raise RuntimeError("wrong revision header")
+        return row
+    finally:
+        client.close()
+
+
+def approve(address, revision):
+    client = HTTPConnection(*address, timeout=10)
+    try:
+        client.request("POST", "/requests/7/approve", headers={"If-Match": revision})
+        response = client.getresponse()
+        response.read()
+        return response.status
     finally:
         client.close()
 
@@ -113,14 +151,18 @@ class Integration(unittest.TestCase):
             self.assertEqual(read(address), OLD)
             sql(FIX)
             self.assertEqual(read(address), dict(OLD, revision=1))
-            sql("""BEGIN;
-                UPDATE requests SET status='approved', revision=revision+1
-                WHERE id=7 AND revision=1 AND status='pending';
-                INSERT INTO history (request_id,event) VALUES (7,'approved');
-                COMMIT;""")
+            self.assertEqual(approve(address, '"0"'), 412)
+            self.assertEqual(read(address), dict(OLD, revision=1))
+            self.assertEqual(approve(address, '"1"'), 204)
+            self.assertEqual(approve(address, '"1"'), 412)
             self.assertEqual(read(address), dict(OLD, revision=2, status="approved",
                                                  events=[*OLD["events"], "approved"]))
             sql("CREATE TABLE attempt_marker (id int)")
+            data_dir = Path(sql("SHOW data_directory").stdout.strip())
+
+        self.assertFalse(data_dir.exists())
+        with self.assertRaises(ConnectionRefusedError):
+            read(address)
 
         with postgres() as fresh, app(fresh) as address:
             self.assertEqual(fresh("SELECT to_regclass('public.attempt_marker') IS NULL").stdout, "t\n")

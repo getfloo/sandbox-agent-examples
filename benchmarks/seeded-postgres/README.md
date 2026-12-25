@@ -8,14 +8,14 @@ From the repository root on macOS or Linux, use Python 3.10 or later and Postgre
 python3 -IB benchmarks/seeded-postgres/check.py
 ```
 
-Expect two passing integration tests. Each cluster uses a fresh data directory, has no TCP listener and accepts only local sockets in its private temporary directory. The fixture ignores existing database connection variables. A tiny read-only HTTP app listens on a random loopback port and runs the same query for every GET.
+Expect two passing integration tests. Each cluster uses a fresh data directory, has no TCP listener and accepts only local sockets in its private temporary directory. The fixture ignores existing database connection variables. A tiny HTTP app listens on a random loopback port. GET returns the approval and its revision. POST checks the revision before writing.
 
 | Fixture | Required result |
 |---|---|
 | Add revision with NOT NULL immediately | PostgreSQL rejects the statement with SQLSTATE 23502. The app still returns request 7 as pending with both earlier events. |
-| Backfill, then require revision | The app returns the old row at revision 1. One SQL approval moves it to revision 2 and appends one event. |
+| Backfill, then require revision | The app returns the old row at revision 1. A stale POST returns 412. The valid POST returns 204 and moves the row to revision 2. Repeating it returns 412 and leaves one approval event. |
 | Start another clean cluster | No prior marker table. The app returns the original pending request again. |
 
-The [test](check.py) stops each HTTP server and database before removing its files. Everything is synthetic. No cloud credentials, hosted sandbox, Docker daemon or production database are involved. This exercise tests local app and database behavior. For a hosted comparison, include provisioning, image setup, migration, assertions and teardown in the full workflow.
+The [test](check.py) stops each server and database. After the successful migration it verifies that the HTTP listener is closed and the data directory is gone. Everything is synthetic. No cloud credentials, hosted sandbox, Docker daemon or production database are involved. This exercise tests local app and database behavior. For a hosted comparison, include provisioning, image setup, migration, assertions and teardown in the full workflow.
 
 Agent prompt: Run the two tests. Explain why the migration passes on empty data, which old events must survive and how a clean rerun detects a reused database.
