@@ -17,6 +17,9 @@ class FlooWorkspace:
     def read(self, name):
         return self.box.filesystem.read_text(str(self.root / name))
 
+    def read_bytes(self, name):
+        return self.box.filesystem.read_bytes(str(self.root / name))
+
     def test(self):
         process = self.box.exec("python3", "-B", "check.py", workdir=str(self.root), timeout=CHECK_SECONDS)
         out = process.stdout.read()
@@ -34,6 +37,9 @@ class E2BWorkspace:
 
     def read(self, name):
         return self.box.files.read(str(self.root / name))
+
+    def read_bytes(self, name):
+        return bytes(self.box.files.read(str(self.root / name), format="bytes"))
 
     def test(self):
         from e2b import CommandExitException
