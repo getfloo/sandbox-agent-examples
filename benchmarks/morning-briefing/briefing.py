@@ -55,7 +55,13 @@ def process(db, reader, day, now):
         if row is None or sha256(row[0]).hexdigest() != expected:
             return "check notes"
         # Stand-in for a short deterministic summary. No external calls under this lock.
-        title = row[0].decode().splitlines()[0]
+        try:
+            text = row[0].decode().strip()
+        except UnicodeDecodeError:
+            return "check notes"
+        if not text:
+            return "check notes"
+        title = text.splitlines()[0]
         db.execute("INSERT INTO reports VALUES (?, ?, ?, ?, ?)",
                    (*key, revision, expected, f"{day} from {prior}: {title}"))
         return "saved"
