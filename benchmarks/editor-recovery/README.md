@@ -51,3 +51,13 @@ python3 benchmarks/editor-recovery/builds.py
 ```
 
 One clangd process sees document versions 2 and 3 through the same pipes. The first binary returns 1 for 41. The second returns 0 for 42. Each JSON line includes the compiler target triple, reported machine, target macro and binary SHA-256. A machine/target mismatch stops the check. Matching labels cannot rule out emulation. Confirm native worker placement separately.
+
+## Can a late diagnostic hide a new error?
+
+Run with Python 3.10+ and a clangd that sends document versions in diagnostics.
+
+```bash
+python3 benchmarks/editor-recovery/diagnostics.py
+```
+
+One clangd process reports an error at version 2, a clean edit at 3 and another error at 4. The client delays delivery of the error from 2 and the clear from 3. It rejects both, plus a different connection, a different file and a missing version. The [protocol](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_publishDiagnostics) makes the version optional. If it is missing, run a separate check on the saved revision before accepting the edit. This exercises a local editor policy. The server returned replies in order.

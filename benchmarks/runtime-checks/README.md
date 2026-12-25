@@ -12,7 +12,17 @@ python3 benchmarks/runtime-checks/browser.py
 
 For a new environment, install [Playwright and Chromium](https://playwright.dev/python/docs/browsers) once when building the image. Use `python3 -m pip install playwright==1.58.0` and `python3 -m playwright install --with-deps chromium` in a supported Linux build. Keep the browser path readable by the job user.
 
-Expect two fresh launches reporting Chromium 145.0.7632.6 and local times `00:30 02:30 01:30 01:30`. Each offline context starts without the prior cookie. The page reads four fixed UTC instants in Europe/London. A browser version check does not establish an image cache hit, host isolation or image digest.
+Expect two fresh launches reporting Chromium 145.0.7632.6 on macOS and Linux amd64 or 145.0.7632.0 on Linux arm64 and local times `00:30 02:30 01:30 01:30`. Each offline context starts without the prior cookie. The page reads four fixed UTC instants in Europe/London. A browser version check does not establish an image cache hit, host isolation or image digest.
+
+## Can two fresh jobs use one image without installing a browser?
+
+Use uv and a local Docker builder with Linux containers on amd64 or arm64. Setup downloads public packages and the [Playwright Python base](https://playwright.dev/python/docs/docker). The two jobs have networking disabled and run only synthetic HTML. Use a trusted local Docker context and builder.
+
+```bash
+uv run --no-project --python 3.12 benchmarks/runtime-checks/browser_image.py
+```
+
+The script checks both platform recipes from floo-sandbox 0.7.0 against the pinned [1.58.0 digests](https://mcr.microsoft.com/v2/playwright/python/manifests/v1.58.0-noble). It builds for the local engine architecture once, then runs the same image ID in two disposable containers with read-only roots. Expect both London checks above and one local image ID. Add `--recipes-only` to skip Docker and browser execution. Neither mode measures a hosted build, cache hit or startup time.
 
 ## Install only approved wheels
 

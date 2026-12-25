@@ -44,7 +44,8 @@ class Client:
         self.document_version = 1
         Thread(target=read_messages, args=(process.stdout, self.inbox), daemon=True).start()
         self.request("initialize", dict(processId=None, rootUri=source.parent.as_uri(),
-                                        capabilities={}))
+                                        capabilities={"textDocument": {
+                                            "publishDiagnostics": {"versionSupport": True}}}))
         self.send("initialized", {})
         self.send("textDocument/didOpen", {"textDocument": dict(
             uri=self.uri, languageId="c", version=1, text=source.read_text())})
