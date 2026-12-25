@@ -2,6 +2,7 @@
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 import subprocess
 import sys
 
@@ -27,8 +28,11 @@ def replay():
             wheels = root / version
             wheels.mkdir()
             london.VERSION = version
-            london.MODULE = f"VERSION = '{version}'\n".encode()
-            wheel = london.build(wheels)
+            module = f"VERSION = '{version}'\n".encode()
+            wheel = london.build(wheels, module=module)
+            with ZipFile(wheel) as archive:
+                if archive.read("clock_fixture.py") != module:
+                    raise RuntimeError(f"wrong module in {wheel.name}")
             lock = wheels / "requirements.txt"
             lock.write_text(f"clock-fixture=={version} --hash=sha256:{sha256(wheel.read_bytes()).hexdigest()}\n")
             locks.append((wheels, lock))
