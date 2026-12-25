@@ -123,3 +123,28 @@ The ledger is in memory for this replay. Persist it in the application before us
 At the [published compute rates](https://getfloo.com/docs/guides/sandbox-sizes#pricing), assume a 512 MiB test uses one full vCPU for six seconds and stays warm at 0.25 vCPU for another 12 seconds. That costs 0.00015 credits. Repeating a 60-second build at two full vCPUs and 2 GiB adds 0.00200 credits. These are assumed billed intervals for one successful test. The model excludes initial preparation common to both paths, failed attempts, snapshot and file operations, storage, orchestration, plan fees and inference. The replay measures no hosted time or bill.
 
 Agent prompt: Run the replay. Explain why a temporary refusal yields two creates on one image, expiry ends the attempt and an explicit replacement needs two artifact reads. Do not start a hosted job.
+
+## Can two agents replace the same expired build image?
+
+Let one worker refresh the cache while the others wait for the result. If two workers already started, the application can accept one replacement and keep both attempt receipts. This replay uses SQLite and temporary files. It needs Python 3.10 or later and no credentials, packages or network.
+
+Run these commands from the repository root.
+
+```bash
+cd benchmarks/sdk-preflight
+python3 cache_race.py
+python3 -m unittest test_cache_race
+```
+
+[The replay](cache_race.py) starts two threads with separate connections. Both see generation 7. It lets B commit first so A arrives late. Expect `winner=im-b generation=8` followed by the SHA-256 of the accepted bytes. [The 16 tests](test_cache_race.py) also force A to finish first and run an unrestricted race.
+
+- Save a trusted attempt ID, cache key, previous generation and image ID, required revision and digest. Give each attempt a distinct image and disposable test copy.
+- Compare the copy with the expected digest. Update the cache only if the entire previous record still matches. Increment the generation and record the outcome in the same transaction. A failed receipt write rolls back the selection.
+- If the commit reply is lost, read both the attempt receipt and the current selection. An earlier winner can already have a successor. Stop on an unresolved outcome. Verify the selected revision and bytes again before accepting them.
+- Resolve ownership from the authenticated caller in your app. The replay passes a synthetic owner to model this check. Cleanup removes only that attempt's scratch file. In Floo, end the disposable Agent Computer by its own ID. The filesystem image has a separate lifetime.
+
+The [previous SDK replay](#what-if-the-saved-build-image-is-gone) checks a missing image and an explicit replacement. This example models the database decision. Floo does not run this application protocol for you.
+
+At [published rates](https://getfloo.com/docs/guides/sandbox-sizes#pricing) one rebuild and verification cost 0.00215 compute credits, one rebuild with two checks costs 0.00230 and two rebuilds with two checks cost 0.00430. Each row accepts one replacement. Each rebuild uses 2 full vCPUs and 2 GiB for 60 seconds. Each check uses 512 MiB with 1 full vCPU for 6 seconds and 0.25 vCPU for 12 warm seconds. These are assumed billed intervals. Price waiting workers, extra attempts, database, storage, file operations, inference and plan fees separately. No provider performance or cost was measured.
+
+Agent prompt: Run both commands. Trace the lost reply across two generations and show which scratch file the late worker can remove. Explain why preventing a duplicate publication cannot refund a duplicate build.
