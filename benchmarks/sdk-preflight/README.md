@@ -20,7 +20,7 @@ Run the [first command](https://getfloo.com/docs/guides/sandboxes#create-a-sandb
 bash benchmarks/sdk-preflight/first.sh
 ```
 
-Expect nine Python cases across two tests and eight Node checks ending in `Node cleanup OK`. The snippets require `FLOO_SANDBOX_APP` because app names are unique across Floo. Choose an app in your org or an unused name for a new app. Both clients stop before sending a request if the name is empty. The replay supplies a different synthetic app name for each remaining case.
+Expect nine first-command Python cases, three counter tests and eight Node checks ending in `Node cleanup OK`. The snippets require `FLOO_SANDBOX_APP` because app names are unique across Floo. Choose an app in your org or an unused name for a new app. Both clients stop before sending a request if the name is empty. The replay supplies a different synthetic app name for each remaining case.
 
 The Python 0.5.5 and Node 0.7.15 clients send a synthetic org ID, request a 600-second lifetime, write the file, then request 30 seconds for its command. Both checks run the fixed file locally. The harness supplies synthetic replies, including the timeout.
 
@@ -33,6 +33,10 @@ The Python 0.5.5 and Node 0.7.15 clients send a synthetic org ID, request a 600-
 | Python received an ID but lost the session response before returning the handle | The caller cannot terminate by handle. Check the org’s [running Agent Computers](https://getfloo.com/docs/cli/sandboxes#list) before retrying. |
 
 These cases check client behavior. They do not verify remote deletion, plan capacity or charges. Ask your agent to identify which failures need reconciliation before a retry.
+
+## Did the second command read the first command’s file?
+
+The same `first.sh` run checks the [timing example](timing.py.txt). Two real Python processes increment a counter in one temporary directory. The local test substitutes the SDK transport and skips the 20-second sleep. It rejects a second process that sees an empty workspace and a process that prints the right answer but exits 7. All three cases check the termination request. These checks cannot establish VM attachment, elapsed time or remote cleanup.
 
 ## Diagnose the failure
 

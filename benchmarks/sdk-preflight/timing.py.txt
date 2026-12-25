@@ -1,0 +1,27 @@
+import os
+import time
+import floo_sandbox as floo
+
+app = floo.App.lookup(os.environ["FLOO_SANDBOX_APP"])
+counter = """from pathlib import Path
+p = Path("counter.txt")
+n = int(p.read_text()) + 1 if p.exists() else 1
+p.write_text(str(n))
+print(n)
+"""
+
+start = time.perf_counter()
+sb = floo.Sandbox.create(app=app, timeout=300, experimental_options={"keep_warm": 5})
+try:
+    print(sb.object_id, f"create {time.perf_counter() - start:.2f}s")
+    for expected in ("1", "2"):
+        if expected == "2":
+            time.sleep(20)
+        start = time.perf_counter()
+        run = sb.exec("python3", "-c", counter, workdir="/work", timeout=30)
+        output, code = run.stdout.read().strip(), run.wait()
+        if code != 0 or output != expected:
+            raise RuntimeError(f"expected {expected}, exit {code}, got {output!r}")
+        print(output, f"command {time.perf_counter() - start:.2f}s")
+finally:
+    sb.terminate()

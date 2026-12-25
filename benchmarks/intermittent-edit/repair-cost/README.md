@@ -61,3 +61,41 @@ For your own records, use private files outside the checkout. Confirm both expor
 4. Replace the sample paths with your manifest and latest export. Omit `--previous` on the first read. If a later snapshot changes the total, replace the prior report for that window. The tool reads local files and prints totals only.
 
 Agent prompt: Explain why adding both reports inflates cost, then remove the failed attempt's row and confirm the tool refuses to report a lower cost.
+
+## What if the same test VM appears in two exports?
+
+From this directory, use Python 3.10 or later. The files under `hourly/` contain synthetic totals for one worker and one test VM. The coordinator accepted one repair.
+
+```bash
+python3 windows.py hourly/manifest.json hourly/whole.json hourly/early.json hourly/late.json --replace hourly/corrected.json
+python3 -m unittest test_audit test_shared test_windows
+```
+
+```text
+2 adjacent periods match the full export
+USD tracked 0.0016125 | other IDs 0 | unallocated 0 | org 0.0016125
+1/1 accepted | tracked USD 0.001612500 per pass
+```
+
+- The test VM has usage before 11:00 UTC. A later segment begins at 10:59:24 and ends at 11:00:00. Its charge belongs to the export starting at 11:00. The [billing window](https://getfloo.com/docs/cli/billing#sandboxes) includes its start and excludes its end.
+- The second half includes a late revision. Omit `--replace hourly/corrected.json` and the stale parts fail the whole-window check. The correction replaces one exact interval. Gaps, duplicate intervals and overlaps require a fresh export.
+- Reuse the [shared manifest](hourly/manifest.json) rules above. Pass the manifest, a full export, then two or more adjacent exports from the same org. Confirm their provenance yourself. Keep all inputs private and use settled, unfiltered USD windows. The full window must fit in 93 days.
+- The check compares every ID and unallocated usage with the whole window within one nanodollar. Only the whole window counts toward cost per accepted result. Do not split charges by the first and last timestamps or add both the whole and its parts.
+
+## Did the command return the expected response?
+
+Optionally download only the [affiliated Perceptron Papers archive](https://raw.githubusercontent.com/perceptron-papers/floo-think-time-loop-bench-20-edit-test-cycles-keep-warm-0/6b1efde663a55a125ad161daeef1bfef7475e8b5/results.json) with curl. This reads recorded CLI outputs from another workload. It runs no archived code.
+
+```bash
+(
+  set -e
+  trace=$(mktemp)
+  trap 'rm -f -- "$trace"' EXIT
+  curl -fsSL https://raw.githubusercontent.com/perceptron-papers/floo-think-time-loop-bench-20-edit-test-cycles-keep-warm-0/6b1efde663a55a125ad161daeef1bfef7475e8b5/results.json -o "$trace"
+  python3 windows.py hourly/manifest.json hourly/whole.json hourly/early.json hourly/late.json --replace hourly/corrected.json --cycles "$trace"
+)
+```
+
+The check pins the file digest and verifies 20 CLI return codes, ordered cycle numbers and log counts. Expect `Archive 20/20 responses | CLI calls 10.347 s | loop 67.352 s | billed seconds unknown`. No billing export or VM attachment log accompanies these calls. The hourly totals above are unrelated to this archive.
+
+Agent prompt: Change one boundary by a second. Explain why calculating a partial refund by dividing the overlap by the elapsed time would be unreliable.
