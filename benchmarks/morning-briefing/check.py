@@ -72,6 +72,16 @@ class Briefing(unittest.TestCase):
         self.assertEqual(self.attempt(), "check notes")
         self.assertEqual(self.reports(), [])
 
+    def test_unusable_approved_notes_leave_slot_open(self):
+        for body in (b"", b"\n", b"   \n\t", b"\xff"):
+            with self.subTest(body=body):
+                with self.db:
+                    self.db.execute("UPDATE notes SET body=? WHERE reader='reader-7' AND day='2026-12-22'",
+                                    (body,))
+                    self.db.execute("UPDATE due SET digest=?", (hashlib.sha256(body).hexdigest(),))
+                self.assertEqual(self.attempt(), "check notes")
+                self.assertEqual(self.reports(), [])
+
     def test_wrong_slot_or_early(self):
         self.assertEqual(self.attempt("2026-12-22T21:59:59+00:00"), "too early")
         self.assertEqual(self.attempt(key=("reader-8", self.key[1])), "unknown slot")

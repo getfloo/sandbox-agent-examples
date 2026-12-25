@@ -8,13 +8,13 @@ From the repository root with Python 3.10+ and IANA time zone data, run
 python3 -B benchmarks/morning-briefing/check.py
 ```
 
-Expect five passing tests and one saved briefing.
+Expect six passing tests and one saved briefing.
 
 ```text
 2026-12-23 from 2026-12-22: Pack the telescope | revision 3 | one report
 ```
 
-The intended time is 07:00 in Tokyo on December 23. Revision 3 is missing at first. By 01:05 on December 24, revisions 3 and 4 are both available. The [job](briefing.py) checks the December 22 bytes against the approved digest, even though the retry clock and the latest revision have changed. A missing or changed copy leaves the slot open.
+The intended time is 07:00 in Tokyo on December 23. Revision 3 is missing at first. By 01:05 on December 24, revisions 3 and 4 are both available. The [job](briefing.py) checks the December 22 bytes against the approved digest, even though the retry clock and the latest revision have changed. A missing or changed copy leaves the slot open. Even a matching digest needs nonblank UTF-8 text. Correct the notes and approve the new revision and digest before retrying.
 
 The [tests](check.py) also start two processes for the same slot and discard the receipt from a committed write. The database key limits the reader to one report per briefing date. It cannot deduplicate messages sent to another system. Check the destination receipt before retrying an uncertain send.
 
