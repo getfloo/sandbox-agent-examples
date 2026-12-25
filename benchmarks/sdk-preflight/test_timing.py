@@ -16,7 +16,7 @@ from floo_sandbox import carrier
 class Timing(unittest.TestCase):
     def reply(self, kept, path, body, headers, *, waits):
         op = path.split("/")[-1]
-        args, _ = carrier.unpacked(body)
+        args, data = carrier.unpacked(body)
         if op == "app":
             self.assertEqual(args, {"name": "fixture", "create_if_missing": False})
             return {"app_id": "demo"}, b""
@@ -27,6 +27,13 @@ class Timing(unittest.TestCase):
         self.assertEqual(args["sandbox_id"], "local")
         if op in {"session", "direct"}:
             return {}, b""
+        work = Path(self.work) / "work"
+        if op == "write":
+            self.assertEqual(args["path"], "/work/counter.txt")
+            self.assertEqual(data, b"0")
+            work.mkdir()
+            (work / "counter.txt").write_bytes(data)
+            return {}, b""
         if op == "terminate":
             self.terminated += 1
             return {"exit_code": 0}, b""
@@ -35,9 +42,9 @@ class Timing(unittest.TestCase):
         self.assertEqual(args["timeout"], 30)
         self.assertEqual(args["args"][:2], ["python3", "-c"])
         if self.failure == "reset":
-            (Path(self.work) / "counter.txt").unlink(missing_ok=True)
+            (work / "counter.txt").write_text("0")
         result = subprocess.run([sys.executable, "-I", "-c", args["args"][2]],
-                                cwd=self.work, capture_output=True, timeout=5, check=True)
+                                cwd=work, capture_output=True, timeout=5, check=True)
         out = result.stdout
         return dict(process_id="one", chunks=[[1, len(out)]], ended=True,
                     returncode=7 if self.failure == "exit" else 0), out
