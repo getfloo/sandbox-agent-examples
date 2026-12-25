@@ -33,15 +33,35 @@ def run():
                     result = page.locator("output")
                     expect(result).to_have_text("before")
                     page.evaluate("window.testMarker = 42")
-                    server.stdin.write("edit\n")
-                    server.stdin.flush()
-                    event = lines.get(timeout=8)
-                    if event not in ("observed rename message.txt", "observed change message.txt"):
-                        raise RuntimeError(event)
-                    expect(result).to_have_text("after")
+
+                    def send(command, *expected):
+                        server.stdin.write(command + "\n")
+                        server.stdin.flush()
+                        reply = lines.get(timeout=8)
+                        if reply not in expected:
+                            raise RuntimeError((command, reply, expected))
+                        return reply
+
+                    send("1 ../message.txt outside", "denied")
+                    send("check", "0 0 before")
+                    first = send("1 message.txt first", "rename first", "change first")
+                    expect(result).to_have_text("first")
+                    send("stop", "stopped")
+                    send("2 message.txt offline", "saved while stopped")
+                    send("check", "2 1 offline")
+                    expect(result).to_have_text("first")
+                    send("restart", "rescan offline")
+                    expect(result).to_have_text("offline")
+                    last = send("3 message.txt final", "rename final", "change final")
+                    expect(result).to_have_text("final")
+                    send("1 message.txt first", "duplicate")
+                    send("3 message.txt other", "conflict")
+                    send("check", "3 3 final")
+                    if page.evaluate("window.updates") != ["first", "offline", "final"]:
+                        raise RuntimeError("missing or repeated render")
                     if page.evaluate("window.testMarker") != 42:
                         raise RuntimeError("document reloaded")
-                    print("loopback |", event, "| before -> after | same page")
+                    print(first, "| rescan offline |", last, "| 3 writes, 3 updates, same page")
         finally:
             server.stdin.close()
             try:

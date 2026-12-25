@@ -23,6 +23,16 @@ The script refuses to pull an image. It uses two disposable containers with read
 
 The first container also tests a second revision. The package alone fails because it now imports `shared/fees/adjust.py`. Exporting that file from the same commit excludes its sibling and ignores an uncommitted edit. An overlay onto the old tree prints `47` but leaves both spellings of the renamed module. A fresh export has only `rate.py`, verifies the helper digest and prints `47`. Changing the helper fails verification before another run. The fixture uses a small local archive and measures no hosted transfer or storage.
 
+## Recover a missing submodule commit
+
+Run from the repository root with Bash and Git.
+
+```bash
+bash benchmarks/workspace-contracts/gitlink.sh
+```
+
+The controller creates two local repositories. CI has library revision one. A patch stages a gitlink to two, but the approved repository has advanced to three. The check leaves the old checkout untouched while two is missing. After a local fetch it restores exactly two. A retry reads the same revision without a second checkout. The controller accepts only the literal path `packages/tax/lib`. Use only the generated repositories. The script enables local Git file transport for these fixtures.
+
 ## Which edit reached the browser?
 
 Use Python 3.12 with Playwright 1.58.0 and the matching Chromium installed, plus Node 22 or later.
@@ -31,7 +41,9 @@ Use Python 3.12 with Playwright 1.58.0 and the matching Chromium installed, plus
 python3 benchmarks/workspace-contracts/browser.py
 ```
 
-The server binds an ephemeral port on 127.0.0.1. After the browser subscribes, Node replaces one temporary file. A directory watcher emits a rename or change event. The browser must display `after` without a page reload. The test closes both processes. It checks a local filesystem only. Test the actual write path on each proposed mount.
+The server binds an ephemeral port on 127.0.0.1. The browser stays on one page as Node replaces `message.txt` three times. The first and last edits require real directory events. Stop the watcher for the middle edit, then register it again and read the saved file once. Expect `first`, `offline`, `final` in order.
+
+A path outside the fixture, a duplicate edit and an ID reused with different content leave the count at three writes and three browser updates. The server keeps edit IDs in memory. Only the watcher restarts. This test uses local temporary storage and makes no claim about events on a hosted mount or recovery after server exit.
 
 ## Check replacement inventory
 
