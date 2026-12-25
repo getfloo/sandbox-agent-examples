@@ -15,6 +15,8 @@ Expect eight passing tests and these two lines.
 sorted manifest sha256 5fcfd9237d94e27ae40c8f1774fbd72593c48b56cc502858db2c7b623b88eef8
 ```
 
+These 200 PDFs have selectable text. [Run the mixed-page OCR test](mixed/) to catch a missing scan between two text pages.
+
 ## What counts as success?
 
 - The [controller](batch.py) generates 200 one-page text PDFs. It knows the owner, invoice number and expected amount in cents before any parser runs. Real private jobs need their own quality checks.
