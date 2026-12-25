@@ -24,12 +24,16 @@ def plan(count):
     return Plan(count, 1 + ceil(count / 256), 1, 128 * count)
 
 
-def sample(root):
+def sample(root, *, count=1024):
+    if type(count) is not int or not 1 <= count <= 1024:
+        raise ValueError("sample limit is 1024")
     # Fixed ceiling on real writes, independent of the planning calculation.
-    for i in range(1024):
+    for i in range(count):
         folder = root / "data" / str(i // 256)
         folder.mkdir(parents=True, exist_ok=True)
         (folder / str(i)).write_bytes(f"{i:0128d}".encode())
+    if count < 1024:
+        return
     (root / "current").symlink_to("data/0/0")
 
 
