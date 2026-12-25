@@ -50,3 +50,5 @@ The summary exposes only the attempt, length and verification flag. The raw trac
 The example checks browser disconnection, context closure and temporary folder removal. These checks cannot establish guest teardown or isolation between customers. For a [Floo browser job](https://getfloo.com/docs/guides/run-a-browser-in-a-sandbox), export verified results before terminating the Agent Computer.
 
 > Agent prompt: Run both local replays. Explain what came back after restoring the cancelled profile, why a trace can reveal masked text and which files the controller must remove. Use only the supplied pages.
+
+[Resume a review across two browser tabs](approval/). Check a lost reply, a revoked login and an expired approval with an offline service.

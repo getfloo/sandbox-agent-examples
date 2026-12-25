@@ -76,6 +76,8 @@ For a five-minute session with 85% wait time, use the [1,000-session review prot
 
 [Time the first correct preview](benchmarks/browser-evidence/preview/) in offline Chromium. Check three browser profiles before sharing the link.
 
+[Recover a browser approval](benchmarks/browser-evidence/approval/) after a three-hour simulated wait. Check two tabs, a lost reply, a fresh login and one recorded decision.
+
 ## Resumable CPU rollouts
 
 [Run and verify the local CPU rollout example](benchmarks/cpu-rollouts/). Interrupt a batch after a worker returns, resume from SQLite, and verify that each episode contributes one grade. The example includes expected zeros, rejects invalid outputs and uses only the Python standard library.
