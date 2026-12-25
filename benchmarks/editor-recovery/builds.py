@@ -24,13 +24,26 @@ int main(void) {
 """
 
 
+def architecture(label):
+    name = label.lower()
+    return {"aarch64": "arm64", "amd64": "x86_64"}.get(name, name)
+
+
+def toolchain():
+    compiler = subprocess.check_output(["cc", "-dumpmachine"], text=True, timeout=10).strip()
+    return architecture(platform.machine()), compiler
+
+
+def compile_and_run(source, binary):
+    subprocess.run(["cc", str(source), "-o", str(binary)], check=True, timeout=30)
+    return subprocess.run([str(binary)], text=True, capture_output=True, timeout=5)
+
+
 def replay():
     with TemporaryDirectory() as tmp:
         source = Path(tmp).resolve() / "main.c"
         source.write_text("int original(void) {return 0;}\n")
-        machine = platform.machine().lower()
-        machine = {"aarch64": "arm64", "amd64": "x86_64"}.get(machine, machine)
-        compiler = subprocess.check_output(["cc", "-dumpmachine"], text=True, timeout=10).strip()
+        machine, compiler = toolchain()
         with language_server(source) as client:
             require("original" in client.symbols(), "unexpected initial document")
             pid = client.process.pid
@@ -39,8 +52,7 @@ def replay():
                 client.change(code)
                 source.write_text(code)
                 binary = source.parent / name
-                subprocess.run(["cc", str(source), "-o", str(binary)], check=True, timeout=30)
-                run = subprocess.run([str(binary)], text=True, capture_output=True, timeout=5)
+                run = compile_and_run(source, binary)
                 require(run.returncode == expected, "unexpected test outcome")
                 require(client.process.pid == pid and client.process.poll() is None, "server exited")
                 require(set(client.symbols()) == {name, "main"}, "stale document")
