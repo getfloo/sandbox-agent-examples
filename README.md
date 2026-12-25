@@ -8,6 +8,8 @@ Runnable examples, fixed inputs, and the artifacts behind sandbox comparisons.
 
 [Reconcile Excel duplicates and measure a short Linux test](benchmarks/workload-fit/). Check exact workbook rows, process memory, native dependencies and crash artifacts.
 
+[Test an external pull request](benchmarks/external-pr/). Check read-only inputs, cancellation, bounded ZIP reports and separate approval for integration.
+
 [Check SDK compatibility before the first run](benchmarks/sdk-preflight/). Reproduce two version errors and verify Python and Node output locally.
 
 [Check Aider editor saves](benchmarks/aider-watch/). Compare file notifications with polling and inspect which revision reaches the prompt before calling a model.
