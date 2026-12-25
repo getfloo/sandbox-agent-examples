@@ -41,6 +41,7 @@ class Client:
         self.uri = source.as_uri()
         self.inbox = Queue()
         self.sequence = 0
+        self.document_version = 1
         Thread(target=read_messages, args=(process.stdout, self.inbox), daemon=True).start()
         self.request("initialize", dict(processId=None, rootUri=source.parent.as_uri(),
                                         capabilities={}))
@@ -65,8 +66,9 @@ class Client:
                 return msg["result"]
 
     def change(self, text):
+        self.document_version += 1
         self.send("textDocument/didChange", dict(
-            textDocument=dict(uri=self.uri, version=2), contentChanges=[dict(text=text)]))
+            textDocument=dict(uri=self.uri, version=self.document_version), contentChanges=[dict(text=text)]))
 
     def symbols(self):
         rows = self.request("textDocument/documentSymbol", {"textDocument": {"uri": self.uri}})
