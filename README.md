@@ -2,6 +2,8 @@
 
 Runnable examples, fixed inputs, and the artifacts behind sandbox comparisons.
 
+[Resume a personal shortlist with LangGraph](benchmarks/worker-recovery/). Reopen a saved review in a new worker after the original process and directory are gone.
+
 [Reconcile Excel duplicates and measure a short Linux test](benchmarks/workload-fit/). Check exact workbook rows, process memory, native dependencies and crash artifacts.
 
 [Check SDK compatibility before the first run](benchmarks/sdk-preflight/). Reproduce two version errors and verify Python and Node output locally.

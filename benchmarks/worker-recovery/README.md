@@ -1,0 +1,58 @@
+# Recover an agent task after a worker exits
+
+Run from the repository root on macOS or Linux with Git and [uv](https://docs.astral.sh/uv/). Setup downloads Python and packages if absent. The examples need no API credentials, remote model or hosted sandbox. Use only the supplied synthetic fixtures.
+
+## Resume a personal shortlist with LangGraph
+
+```bash
+uv run --no-project --python 3.12 --with langgraph==1.3.6 --with langgraph-checkpoint-sqlite==3.2.0 python -I benchmarks/worker-recovery/shortlist.py
+```
+
+Expect three tests. The [first worker](shortlist.py) saves North and West at revision 2. It interrupts the graph before review, exits and loses its working directory. SQLite and a versioned JSON object survive outside that directory. A new Python process opens the same thread, checks the pending step and resumes with `Command(resume=2)`. It returns the two names. A second read uses the finished result. A repeated save fails the test.
+
+A missing checkpoint, another reader, a stale revision and replaced bytes cannot satisfy the pending review. The reader identity is a fixture input. Authenticate it in your app and check access before resolving the thread. A thread ID grants no permission. This is a sequential local check with a simulated next day. For multiple workers, use a durable shared checkpointer and coordinate publication. A checkpoint alone does not deduplicate external writes.
+
+See [LangGraph interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts) and [persistence](https://docs.langchain.com/oss/python/langgraph/persistence).
+
+## Review without running the draft
+
+```bash
+uv run --no-project --python 3.12 --with floo-sandbox==0.7.0 python -I benchmarks/worker-recovery/builds.py
+```
+
+[Three tests](builds.py) check different boundaries.
+
+- The released Python filesystem client reads a known file from a mock session. Git runs on the caller and shows 42 changing to 43. A changed draft fails the digest check. No guest command is sent. This checks neither hosted VM attachment nor a complete repository diff.
+- Ten logical jobs run in fresh temporary directories, up to four at once. A synthetic missing readiness marker makes job 7 exit 75 once. Only that job retries. Validate all ten results and retain both exit codes. This is a controller policy, not a reason to retry every failure.
+- A local controller owns one shell. A reader process exits, the shell continues and a second reader sees the original PID and result 42. No hosted reconnect, process migration or recovery after a machine failure is exercised.
+
+## Check an approval when the page still looks signed in
+
+Install Chromium for Playwright once, then run the check.
+
+```bash
+uv run --no-project --python 3.12 --with playwright==1.58.0 python -m playwright install chromium
+uv run --no-project --python 3.12 --with playwright==1.58.0 python -I benchmarks/worker-recovery/review.py
+```
+
+The [browser test](review.py) intercepts requests in local Chromium. The simulated service expires the existing session while the draft remains visible. Expect 401 for the expired or empty session, 403 for a different reader, 200 for the correct reader with a renewed session and 409 after the revision changes. The action checks eligibility only. No notification, purchase or other business write occurs. No cookies go into the progress record.
+
+## Recover an embedded PDF image
+
+```bash
+uv run --no-project --python 3.12 --with pypdf==7.4.2 --with pillow==13.0.0 python -I benchmarks/worker-recovery/scans.py
+```
+
+[Two tests](scans.py) compare exact 24 by 18 RGB pixels. Two owners use the same revision number. A damaged transfer gets one retry from the verified original. A malformed original with a matching digest stops after one parse and requires a new revision. The test extracts a single embedded image. It does not render the page or recognize text.
+
+## Score a notebook after its kernel exits
+
+```bash
+uv run --no-project --python 3.12 --with jupyter-client==8.10.0 --with ipykernel==7.4.0 --with nbformat==5.11.1 python -I benchmarks/worker-recovery/evaluate.py
+```
+
+[One test](evaluate.py) uses the [local IPC kernel](../kernel-replay/check.py) and a fixed, trusted notebook. The example ignores a saved output claiming a perfect score. It executes the approved linear rule on four feature rows and returns raw scores. The caller holds the labels. No answer file enters the job directory.
+
+After shutdown the grader gets 3/4 at threshold 0 and 4/4 at threshold -1 on the same trace. These are two grading rules on toy data. The second score is not model improvement. Changed bytes, a different rule or input digest and repeated IDs fail validation. The local processes share a user and are unsuitable for untrusted code.
+
+Agent prompt: Run the shortlist first. Show which state survived, when a new login is necessary and why a lost client response cannot authorize another write.
