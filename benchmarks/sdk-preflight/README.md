@@ -36,7 +36,7 @@ These cases check client behavior. They do not verify remote deletion, plan capa
 
 ## Did the second command read the first command’s file?
 
-The same `first.sh` run checks the [timing example](timing.py.txt). Two real Python processes increment a counter in one temporary directory. The local test substitutes the SDK transport and skips the 20-second sleep. It rejects a second process that sees an empty workspace and a process that prints the right answer but exits 7. All three cases check the termination request. These checks cannot establish VM attachment, elapsed time or remote cleanup.
+The same `first.sh` run checks the [timing example](timing.py.txt). The SDK writes an initial zero before either command needs the directory. Two real Python processes then increment that file in one temporary workspace. The local test substitutes the SDK transport and skips the 20-second sleep. It rejects a second process that sees the initial zero again and a process that prints the right answer but exits 7. All three cases check the termination request. These checks cannot establish VM attachment, elapsed time or remote cleanup.
 
 ## Diagnose the failure
 
