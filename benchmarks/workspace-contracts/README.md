@@ -111,9 +111,11 @@ Use Python 3.12 and OpenSSL 3 or later on Linux or macOS. Run from the repositor
 python3 -IB benchmarks/workspace-contracts/dispatch.py -v
 ```
 
-Eight local tests use temporary keys, a synthetic image reference and a saved JSON response. OpenSSL signs the image reference and approval revision together. A policy change, a new verification key or a different digest requires fresh approval.
+Thirteen local tests use temporary keys, a synthetic [image index](https://github.com/opencontainers/image-spec/blob/v1.1.1/image-index.md) and a saved JSON response. OpenSSL signs the index reference, policy revision, Linux architecture and selected manifest digest together. The example requires exactly one matching platform. A different entry in the same index needs its own approval. The fixture checks only these fields and synthetic payloads. It does not validate a complete OCI image or establish what CPU a host runs.
 
-The controller checks the job, object, digest and expiry before reading and before starting the fixed consumer. Expiry at the read boundary prevents the read. Expiry during staging discards the copy. Renewal needs a new grant and a fresh copy. Only the approved input reaches the consumer, which returns 42 cents.
+The controller checks the job, attempt, machine, bucket, key, digest and expiry before reading and before starting the fixed consumer. Expiry at the read boundary prevents the read. Expiry during staging discards the copy. Renewal needs a new grant and a fresh copy. Only the approved input reaches the consumer, which returns 42 cents.
+
+When the machine changes during a read, the old copy is discarded. Extending the old grant's expiry still permits zero starts. A new grant bound to attempt 2 and its machine requires a fresh read. The test observes two reads and one start across both attempts. Another bucket with the same key and bytes is refused before reading.
 
 This is a single local controller with a synthetic clock. It signs an approval statement. It never pulls an image, issues cloud credentials or calls a private API. Separate directories here provide no security boundary. A real executor must enforce the current decision at launch. Expiry cannot retract delivered bytes.
 
@@ -125,7 +127,7 @@ With uv, setup can download Python and the SDK.
 uv run --no-project --python 3.12 --with floo-sandbox==0.7.0 python -I benchmarks/workspace-contracts/options.py
 ```
 
-Four unsupported settings fail before transport. Combining a domain allowlist with a network block also fails. The mock checks that two separate creates carry the expected allowlist and block. The private SDK transport hook is version-specific. No identity, network route or hosted policy was exercised.
+Seven unsupported settings fail before transport, including the proposed CPU selectors `architecture`, `arch` and `platform`. The Python check only covers this pinned version. Combining a domain allowlist with a network block also fails. The mock checks that two separate creates carry the expected allowlist and block. The private SDK transport hook is version-specific. No identity, network route or hosted policy was exercised.
 
 Agent prompt: Compare the data in a Git archive with the files recovered in CI. Identify the observed event and separate app checks from machine guarantees.
 

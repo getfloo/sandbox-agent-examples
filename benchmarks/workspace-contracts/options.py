@@ -32,6 +32,9 @@ def check():
             ("include_oidc_identity_token", True, InvalidError),
             ("subnet", "test-only", TypeError),
             ("signature_policy", "test-only", TypeError),
+            ("architecture", "arm64", TypeError),
+            ("arch", "x86_64", TypeError),
+            ("platform", "linux/arm64", TypeError),
         ]:
             try:
                 Sandbox.create(**{key: value})
