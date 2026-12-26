@@ -92,3 +92,5 @@ uv run --no-project --python 3.12 --with floo-sandbox==0.7.0 python -I benchmark
 Four unsupported settings fail before transport. Combining a domain allowlist with a network block also fails. The mock checks that two separate creates carry the expected allowlist and block. The private SDK transport hook is version-specific. No identity, network route or hosted policy was exercised.
 
 Agent prompt: Compare the data in a Git archive with the files recovered in CI. Identify the observed event and separate app checks from machine guarantees.
+
+The last package revision intentionally tracks both `Rate.py` and `rate.py`. The Linux check archives from the commit, compares each extracted file to its own Git blob and imports both. A stale timestamp-based Python cache returns `42 42` despite matching source blobs of equal size and time. Python 3.12 with `-B` still reads cached bytecode. A fresh `-X pycache_prefix` returns `11 42`. Copying the lowercase file over the uppercase one leaves both paths present but fails the blob check. Preserve both names only when the source tree requires them.

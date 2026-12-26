@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Synthetic repos only. Requires Linux with a case-sensitive temporary filesystem.
 set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 cd "$root"
@@ -113,3 +114,52 @@ echo 'offset = 500' > shared/fees/adjust.py
 if sha256sum -c packages/tax/dependency.sha256 > "$root/check" 2>&1; then exit 1; fi
 grep -q "^shared/fees/adjust.py: FAILED$" "$root/check"
 echo "changed helper rejected before rerun"
+
+# This time both spellings are intentional in the SAME Git tree.
+cd "$root/ci"
+echo 'rate = 11' > packages/tax/Rate.py
+git add -- packages/tax/Rate.py
+git commit -qm 'require two case-distinct modules'
+pair=$(git rev-parse HEAD)
+mkdir "$root/pair"
+git archive "$pair" -- packages/tax | tar -x -C "$root/pair"
+verify_pair() {
+  local module path
+  for module in Rate.py rate.py; do
+    path=packages/tax/$module
+    test -f "$root/pair/$path" || return 1
+    test "$(git hash-object --no-filters "$root/pair/$path")" = "$(git rev-parse "$pair:$path")" || return 1
+  done
+}
+verify_pair
+(
+  cd "$root/pair/packages/tax"
+  test ! -e __pycache__
+  python3 -BS - <<'PYTHON'
+# Model stale timestamp-based bytecode with the same source size and mtime.
+import os
+from pathlib import Path
+import py_compile
+
+source = Path("Rate.py")
+expected = source.read_bytes()
+mtime = source.stat().st_mtime_ns
+source.write_bytes(Path("rate.py").read_bytes())
+os.utime(source, ns=(mtime, mtime))
+py_compile.compile(str(source), doraise=True,
+                   invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+source.write_bytes(expected)
+os.utime(source, ns=(mtime, mtime))
+PYTHON
+)
+verify_pair
+read_pair() (
+  cd "$root/pair/packages/tax"
+  python3 -BS "$@" -c 'import Rate, rate; print(Rate.rate, rate.rate)'
+)
+test "$(read_pair)" = "42 42"
+test "$(read_pair -X pycache_prefix="$root/empty-cache")" = "11 42"
+echo "matching sources with stale bytecode: 42 42, empty cache: 11 42"
+cp "$root/pair/packages/tax/rate.py" "$root/pair/packages/tax/Rate.py"
+if verify_pair; then exit 1; fi
+echo "two committed modules imported: 11 42, duplicate contents rejected"

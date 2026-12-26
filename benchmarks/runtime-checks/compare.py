@@ -1,5 +1,6 @@
 """Compare matched synthetic requests. No clocks, network or hosted execution."""
 from collections import Counter
+from fractions import Fraction
 
 
 def p95(samples):
@@ -51,6 +52,35 @@ def paired(alone, mixed, expected, deadline):
     return tuple(summarize(rows, expected, deadline) for rows in (alone, mixed))
 
 
+def by_customer(alone, mixed, expected, owners, deadline):
+    """Use the dispatcher's fixed ownership map, including never-admitted cases."""
+    if owners.keys() != expected.keys() or any(
+        not isinstance(v, str) or not v.strip() for v in owners.values()
+    ):
+        raise ValueError("expected one customer per submitted case")
+    paired(alone, mixed, expected, deadline)  # validate across customer boundaries
+    reports = {}
+    for owner in sorted(set(owners.values())):
+        answers = {k: v for k, v in expected.items() if owners[k] == owner}
+        reports[owner] = tuple(
+            summarize([r for r in rows if r["case"] in answers], answers, deadline)
+            for rows in (alone, mixed)
+        )
+    return reports
+
+
+def hour(warm_seconds):
+    """Twelve small VM bursts, one separate small worker. Exact compute credits."""
+    if type(warm_seconds) is not int or not 0 <= warm_seconds <= 290:
+        raise ValueError("warm seconds must fit inside each 290-second gap")
+    cpu = Fraction("0.045")
+    memory = Fraction("0.015") / 2
+    floor = cpu / 4
+    vm = 12 * (10 * (cpu + memory) + warm_seconds * (floor + memory)) / 3600
+    worker = memory + floor * 240 / 3600
+    return vm, worker, vm + worker
+
+
 def cases():
     expected = {i: str(2 * i) for i in range(24)}
     alone = [dict(case=i, submit=0, admit=8, run=10, verified=45, result=answer)
@@ -70,3 +100,13 @@ if __name__ == "__main__":
         print(f"queue p95 {report['queue_all_admitted']} ms ({report['admitted']} admitted), "
               f"queue p95 {report['queue']} ms and end-to-end p95 "
               f"{report['submit_through_check']} ms ({report['correct']} correct)")
+
+    dispatch = {i: "A" if i < 20 else "B" for i in range(24)}
+    for owner, (base, busy) in by_customer(*cases(), dispatch, 50).items():
+        print(f"{owner}: on time alone {base['on_time']}/{base['total']}, "
+              f"mixed {busy['on_time']}/{busy['total']}, "
+              f"mixed correct p95 {busy['submit_through_check']} ms (n={busy['correct']})")
+    for seconds in (5, 290):
+        vm, worker, total = hour(seconds)
+        print(f"modeled {seconds}s warm per gap: VM {float(vm):.7f} + "
+              f"worker {float(worker):.7f} = {float(total):.7f} credits")

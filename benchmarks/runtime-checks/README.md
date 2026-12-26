@@ -152,3 +152,14 @@ For your own records, call `paired(alone, mixed, expected, deadline)`. Supply a 
 Match relative submission times, image, size and warm state. The checker rejects changed arrival schedules, missing or duplicate cases and inverted times. A difference cannot establish the cause of a slowdown.
 
 Agent prompt: Explain why the mixed trace has a lower correct-only p95 even though fewer requests met the deadline.
+
+Use `by_customer(alone, mixed, expected, owners, deadline)` with a trusted case-to-customer map from submission. In the mixed trace A meets 20/20 deadlines and B meets 0/4. Only one of B's requests returns a correct answer (90 ms). The tests move the four misses to A and show that all pool metrics stay identical while B now meets 4/4. Preserve the original owner across retries.
+
+The separate one-hour model uses [Floo compute rates](https://getfloo.com/docs/guides/sandbox-sizes#pricing). For 12 tests five minutes apart, allow 10 seconds each including startup at one full vCPU, 512 MiB. Bill 5 or 290 seconds per gap at the 0.25 vCPU floor and no VM compute while detached. A separate 512 MiB worker runs at 0.25 vCPU for 240 seconds and spends the other 3,360 seconds on memory standby. The trace and the model use different workloads.
+
+| Warm per gap | VM credits | Worker credits | Total compute credits |
+|---|---:|---:|---:|
+| 5 s | 0.0020625 | 0.00825 | 0.0103125 |
+| 290 s | 0.019875 | 0.00825 | 0.028125 |
+
+These are assumed billed seconds. Exclude background jobs, app, storage, remote models and plan fees. A slot left free by your dispatcher promises no particular startup time.

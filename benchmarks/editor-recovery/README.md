@@ -78,7 +78,17 @@ python3 benchmarks/editor-recovery/receipts.py
 Each JSON receipt binds the job, revision, source SHA-256 and target to the binary SHA-256. After the second build, the first receipt rejects the new contents at the old path. The check also rejects swapped receipts, a changed source digest, a different job, a wrong compiler target and a wrong executable target. Both digest-named copies still verify.
 
 ```text
-2 passing builds, 1 reused filename, 6 rejected mismatches, 2 verified copies
+2 passing builds, 1 reused filename, 8 rejected mismatches, 2 verified copies
 ```
 
 Use the verified buffer for delivery. Reopening the mutable path can fetch different bytes. Keep receipts in a trusted system outside the job and confirm runner identity separately. This local consistency check cannot attest native hardware, exclude emulation or protect receipts an untrusted builder can replace.
+
+Two checks read the target from the verified buffer. One rejects a matching digest with all the labels changed to the other architecture. The other rejects a truncated header even with a matching digest. The parser handles the example's little-endian 64-bit [ELF headers](https://gabi.xinuos.com/elf/02-eheader.html) (EXEC or DYN) and thin 64-bit little-endian Mach-O executables. A target field cannot prove an arbitrary file will run. Only the trusted fixture programs run here.
+
+With [Clang](https://clang.llvm.org/docs/CrossCompilation.html) built for both AArch64 and x86, run this separately from the repository root.
+
+```bash
+python3 benchmarks/editor-recovery/cross_targets.py
+```
+
+One machine produces two Linux relocatable objects, `arm64` and `x86_64`. Each passes its object target check and fails the final program check. Neither runs. Require a separate native runner receipt per architecture for a native execution matrix.
