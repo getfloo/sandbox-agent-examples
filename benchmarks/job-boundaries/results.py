@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import sqlite3
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -32,9 +33,39 @@ def publish(root, run):
     pending.replace(root / "current.json")
 
 
-def commit_set(root, run, generation, ready=None):
-    # Attempts are complete and immutable. Their IDs come from the controller.
+# A trusted controller runs this final aggregate check on a sealed candidate.
+# The negative control stops AFTER writing the same receipt as a successful run.
+VALIDATOR = """
+import hashlib, json, pathlib, sys
+payload = sys.stdin.buffer.read()
+index = json.loads(payload)
+total = 0
+for name, digest in index["files"].items():
+    data = pathlib.Path(name).read_bytes()
+    if hashlib.sha256(data).hexdigest() != digest:
+        sys.exit(2)
+    total += int(data.split()[1])
+if len(index["files"]) != 300 or total != 8955050:
+    sys.exit(3)
+print(sys.argv[1], hashlib.sha256(payload).hexdigest(), flush=True)
+sys.exit(int(sys.argv[2]))
+"""
+
+
+def final_check(root, run, generation, *, fail_after_output=False):
+    payload = validate(root, run).encode()
+    return subprocess.run(
+        [sys.executable, "-I", "-c", VALIDATOR, str(generation),
+         "7" if fail_after_output else "0"],
+        input=payload, cwd=root / run, capture_output=True, timeout=10)
+
+
+def commit_set(root, run, generation, result, ready=None):
+    # The result comes directly from the trusted checker, never from the evaluator.
     manifest = validate(root, run)
+    receipt = f"{generation} {sha256(manifest.encode()).hexdigest()}".encode() + b"\n"
+    if result is None or result.returncode != 0 or result.stdout != receipt:
+        raise ValueError("missing or failed validation")
     if ready:
         ready.wait(timeout=15)
     with closing(sqlite3.connect(root / "controller.db")) as db, db:
@@ -135,6 +166,33 @@ class Results(unittest.TestCase):
             info = json.loads(current.read_bytes())
             self.assertEqual((info["run"], len(info["files"])), ("two", 300))
 
+    def test_final_validator(self):
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            for run in ("old", "candidate", "other"):
+                seed(root / run)
+            prior = validate(root, "old")
+            with closing(sqlite3.connect(root / "controller.db")) as db:
+                db.execute("""CREATE TABLE jobs(job TEXT PRIMARY KEY, authorized_attempt TEXT,
+                                                generation INTEGER, manifest TEXT)""")
+                with db:
+                    db.execute("INSERT INTO jobs VALUES ('eval', 'candidate', 7, ?)", (prior,))
+                failed = final_check(root, "candidate", 7, fail_after_output=True)
+                passed = final_check(root, "candidate", 7)
+                self.assertEqual((failed.returncode, passed.returncode), (7, 0))
+                self.assertEqual(failed.stdout, passed.stdout)
+                for rejected in (None, failed, final_check(root, "candidate", 6),
+                                 final_check(root, "other", 7)):
+                    with self.assertRaisesRegex(ValueError, "failed validation"):
+                        commit_set(root, "candidate", 7, rejected)
+                    self.assertEqual(db.execute("SELECT generation, manifest FROM jobs").fetchone(),
+                                     (7, prior))
+                self.assertEqual(commit_set(root, "candidate", 7, passed), 1)
+                self.assertEqual(commit_set(root, "candidate", 7, passed), 0)
+                row = db.execute("SELECT generation, manifest FROM jobs").fetchone()
+                self.assertEqual(row, (8, validate(root, "candidate")))
+                self.assertEqual(len(read_set(root, row[1])), 300)
+
     def test_competing_sets(self):
         with TemporaryDirectory() as d:
             root = Path(d)
@@ -150,12 +208,13 @@ class Results(unittest.TestCase):
                 def current():
                     return db.execute("SELECT generation, manifest FROM jobs WHERE job='eval'").fetchone()
 
+                checked = {name: final_check(root, name, 7) for name in ("late", "replacement")}
                 # Neither the superseded worker nor a broken replacement may displace prior.
-                self.assertEqual(commit_set(root, "late", 7), 0)
+                self.assertEqual(commit_set(root, "late", 7, checked["late"]), 0)
                 final = root / "replacement" / "299.txt"
                 final.write_text("replacement 89400\n")
                 with self.assertRaisesRegex(ValueError, "bad result"):
-                    commit_set(root, "replacement", 7)
+                    commit_set(root, "replacement", 7, checked["replacement"])
                 self.assertEqual(current(), (7, prior))
                 final.write_text("replacement 89401\n")
 
@@ -163,10 +222,11 @@ class Results(unittest.TestCase):
                 names = ("late", "replacement", "replacement")
                 ready = Barrier(len(names))
                 with ThreadPoolExecutor(max_workers=len(names)) as pool:
-                    calls = [pool.submit(commit_set, root, name, 7, ready) for name in names]
+                    calls = [pool.submit(commit_set, root, name, 7, checked[name], ready)
+                             for name in names]
                     stale, first, second = [f.result() for f in calls]
                 self.assertEqual((stale, first + second), (0, 1))
-                self.assertEqual(commit_set(root, "replacement", 7), 0)
+                self.assertEqual(commit_set(root, "replacement", 7, checked["replacement"]), 0)
                 generation, body = current()
                 self.assertEqual((generation, body), (8, validate(root, "replacement")))
                 previous = json.loads(prior)["files"]
