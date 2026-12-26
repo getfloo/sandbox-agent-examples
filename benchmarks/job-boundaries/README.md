@@ -89,7 +89,7 @@ Use Python 3.12 and OpenSSL 3 or later on macOS or Linux.
 python3 benchmarks/job-boundaries/results.py
 ```
 
-Expect eight tests. A missing or corrupt final file leaves the prior manifest current. The first test has one publisher on a local filesystem. In the concurrent test, three publishers validate immutable sets of 300 files. The controller keeps its pointer in SQLite. One of two replacement callbacks commits. The superseded attempt and a replay cannot advance it. Readers verify all 300 digests in both the old and new sets.
+Expect nine tests. A missing or corrupt final file leaves the prior manifest current. The first test has one publisher on a local filesystem. In the concurrent test, three publishers validate immutable sets of 300 files. The controller keeps its pointer in SQLite. One of two replacement callbacks commits. The superseded attempt and a replay cannot advance it. Readers verify all 300 digests in both the old and new sets.
 
 The final checker runs in a separate Python process. It rechecks all 300 files, sums the squares from 0 through 299 to 8,955,050 and prints the expected generation and manifest digest. The failure control exits 7 after printing the same bytes as the passing check. Missing, failed, stale and other-attempt results leave version 7 intact. A matching exit 0 advances it to 8 once. The controller owns the result channel. The files stay immutable during validation and publication.
 
@@ -101,15 +101,17 @@ The controller signs the report and verifies the saved bytes before the job dire
 
 A SQLite backup excludes a concurrent uncommitted edit. Independent writes leave the original at 2 and its copy at 3.
 
-For the three SQLite checks alone, run:
+For the four SQLite checks alone, run:
 
 ```bash
-python3 benchmarks/job-boundaries/results.py Results.test_sqlite Results.test_interrupted_backup Results.test_saved_revision
+python3 benchmarks/job-boundaries/results.py Results.test_sqlite Results.test_interrupted_backup Results.test_saved_revision Results.test_two_writers
 ```
 
 The second backup stops after one page as a writer commits revision 2. A retained read transaction still sees revision 1. The controller discards the partial copy, starts a new backup, checks integrity and revision, then renames the closed file to a fresh path. A new connection refuses to substitute revision 2 for 1. This uses one publisher on one local filesystem. It does not recover a lost database connection.
 
 The third test closes the original connections and restores a saved backup into a fresh directory. A different database with the same revision passes SQLite integrity checks but fails the controller's digest check. The saved file stays at revision 1, the source advances to 2 and the branch reaches 3. A repeated restore refuses to overwrite that branch. The example reads a tiny backup into memory.
+
+The fourth test starts two [deferred transactions](https://www.sqlite.org/lang_transaction.html). Only the first reads before the writer commits. During a page-by-page [online backup](https://www.sqlite.org/backup.html) the source changes two tables together. The pinned reader sees revision 1, blue. The late reader sees 2, gold and refuses to publish it as 1. Both agents restore the verified file in separate directories. They hold write transactions at the same time and commit 3, green and 4, red. The saved digest stays unchanged. This tests SQLite on local files.
 
 ## Can I fetch only one failed case from a batch?
 
@@ -153,9 +155,11 @@ On macOS or Linux with Python 3.12 or later:
 python3 benchmarks/job-boundaries/schedule.py
 ```
 
-Five tests cover an application queue and a local datagram socket pair. With both slots busy, an urgent fix waits for a release, then starts before 500 queued jobs.
+Six tests cover an application queue and a local datagram socket pair. With both slots busy, an urgent fix waits for a release, then starts before 500 queued jobs.
 
-Under 20 consecutive slot releases with a new fix at each release, strict priority starts 20 fixes and zero nightly jobs. A limit of three consecutive fixes starts 15 fixes and five nightly jobs, in order within each queue. Slot 2 stays occupied throughout. Empty queues never hold up the other class. These are admission counts from a local policy. There is no provider scheduling or latency measurement.
+Run `python3 benchmarks/job-boundaries/schedule.py Jobs.test_headroom` to test the reservation separately. With one vCPU free the two-vCPU fix stays queued. In a four-vCPU budget, hold two for the fix before admitting nightly jobs. The controller keeps two one-vCPU jobs running, runs the fix ahead of 500 pending jobs and verifies it returns 42. Both original processes then finish under their original PIDs. Nightly job 0 goes next. The processes are real local Python programs. The CPU budget is simulated. Reserving quota in the app does not reserve a physical machine.
+
+Under 20 consecutive slot releases with a new fix at each release, strict priority starts 20 fixes and zero nightly jobs. A limit of three consecutive fixes starts 15 fixes and five nightly jobs, in order within each queue. Slot 2 stays occupied throughout. This limit applies when a nightly job can use unreserved capacity. A nightly turn cannot consume the two reserved vCPUs. These are admission counts from a local policy. There is no provider scheduling or latency measurement.
 
 After three fixes a dispatcher process exits. Two SQLite connections compete to reserve the next job for the same completion. Exactly one reserves the first nightly job. Repeating the completion or naming the other slot changes nothing. Fix four gets the following opening. This tests a database reservation only. A lost response from a provider still requires reconciliation before another launch.
 
