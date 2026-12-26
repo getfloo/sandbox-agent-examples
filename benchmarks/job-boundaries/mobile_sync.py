@@ -1,12 +1,88 @@
-"""Two local processes with a controlled late reply. No emulator or external API."""
-from contextlib import closing
+"""Local delay, datagram loss and sync recovery. No emulator or external API."""
+from contextlib import closing, contextmanager
 import json
 from multiprocessing import get_context
+import os
 from pathlib import Path
 import socket
 import sqlite3
 from tempfile import TemporaryDirectory
+import time
 import unittest
+
+
+@contextmanager
+def spawned(target, *args):
+    child = get_context("spawn").Process(target=target, args=args)
+    child.start()
+    try:
+        yield child
+    finally:
+        child.join(2)
+        if child.is_alive():
+            child.terminate()
+            child.join(2)
+        child.close()
+
+
+@contextmanager
+def udp_pair():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as a, \
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as b:
+        for sock in (a, b):
+            sock.bind(("127.0.0.1", 0))
+            sock.settimeout(5)
+        a.connect(b.getsockname())
+        b.connect(a.getsockname())
+        yield a, b
+
+
+def echo(channel):
+    with channel:
+        channel.settimeout(5)
+        for _ in range(5):
+            channel.send(channel.recv(4096))
+
+
+def relay(front, back, drops, delay):
+    with front, back:
+        front.settimeout(5)
+        back.settimeout(5)
+        for number in range(1, 6):
+            back.send(front.recv(4096))
+            reply = back.recv(4096)
+            if int(reply) != number:
+                raise ValueError("unexpected reply")
+            if number not in drops:
+                time.sleep(delay)
+                front.send(reply)
+
+
+def durable_responder(channel, path, crash):
+    with channel, closing(sqlite3.connect(path)) as db:
+        channel.settimeout(5)
+        while True:
+            req = receive(channel)
+            if req == "done":
+                return
+            account, edit, delta = req["account"], req["operation"], req["delta"]
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                row = db.execute(
+                    "SELECT delta, result FROM receipts WHERE account=? AND edit=?",
+                    (account, edit),
+                ).fetchone()
+                if row is None:
+                    db.execute("UPDATE counters SET total=total+? WHERE account=?", (delta, account))
+                    result, = db.execute(
+                        "SELECT total FROM counters WHERE account=?", (account,)
+                    ).fetchone()
+                    db.execute("INSERT INTO receipts VALUES (?,?,?,?)", (account, edit, delta, result))
+                else:
+                    result = row[1] if row[0] == delta else "conflict"
+            if crash:
+                os._exit(17)  # Abrupt exit after COMMIT, before sending any reply.
+            send(channel, dict(account=account, operation=edit, attempt=req["attempt"], result=result))
 
 
 def send(channel, message):
@@ -82,6 +158,73 @@ def client(channel, path):
 
 
 class Sync(unittest.TestCase):
+    def test_udp_relay(self):
+        for drops, delay, expected in [((), 0, [1, 2, 3, 4, 5]), ((2, 4), 0.3, [1, 3, 5])]:
+            with self.subTest(drops=drops), udp_pair() as (local, front), udp_pair() as (back, remote):
+                with spawned(echo, remote) as server, spawned(relay, front, back, drops, delay) as proxy:
+                    seen = []
+                    for number in range(1, 6):
+                        start = time.monotonic()
+                        local.send(str(number).encode())
+                        if number not in drops:
+                            seen.append(int(local.recv(4096)))
+                            self.assertGreaterEqual(time.monotonic() - start, delay)
+                    for task in (server, proxy):
+                        task.join(5)
+                        self.assertEqual(task.exitcode, 0)
+                    self.assertEqual(seen, expected)
+                    local.setblocking(False)
+                    with self.assertRaises(BlockingIOError):
+                        local.recv(4096)
+                    print("UDP replies", seen, "minimum added delay (ms)", int(delay * 1000))
+
+    def test_responder_restart(self):
+        with TemporaryDirectory() as d:
+            path = Path(d) / "server.db"
+            with closing(sqlite3.connect(path)) as db:
+                db.executescript("""
+                    CREATE TABLE counters(account TEXT PRIMARY KEY, total INTEGER);
+                    INSERT INTO counters VALUES ('A',0),('B',0);
+                    CREATE TABLE receipts(account TEXT, edit TEXT, delta INTEGER, result INTEGER,
+                                          PRIMARY KEY(account, edit));
+                """)
+            request = dict(account="A", operation="edit-1", attempt=1, delta=7)
+            local, remote = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+            with local, remote, spawned(durable_responder, remote, path, True) as first:
+                send(local, request)
+                first.join(5)
+                self.assertEqual(first.exitcode, 17)
+                local.setblocking(False)
+                with self.assertRaises(BlockingIOError):
+                    receive(local)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("SELECT * FROM receipts").fetchall(), [("A", "edit-1", 7, 7)])
+                self.assertEqual(db.execute("SELECT total FROM counters WHERE account='A'").fetchone(), (7,))
+
+            local, remote = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+            with local, remote, spawned(durable_responder, remote, path, False) as second:
+                local.settimeout(5)
+                for edit, expected in [
+                    (dict(request, attempt=2), 7),
+                    (dict(request, operation="edit-2", delta=4), 11),
+                    (dict(request, attempt=3), 7),  # Original result, not the latest total.
+                    (dict(request, attempt=4, delta=99), "conflict"),
+                    (dict(request, account="B", delta=2), 2),
+                ]:
+                    send(local, edit)
+                    self.assertEqual(receive(local), {
+                        "account": edit["account"], "operation": edit["operation"],
+                        "attempt": edit["attempt"], "result": expected,
+                    })
+                send(local, "done")
+                second.join(5)
+                self.assertEqual(second.exitcode, 0)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("SELECT * FROM counters ORDER BY account").fetchall(),
+                                 [("A", 11), ("B", 2)])
+                self.assertEqual(db.execute("SELECT count(*) FROM receipts").fetchone(), (3,))
+            print("responder restart: replay 7, changed payload rejected, totals A=11 B=2")
+
     def test_client_restart(self):
         with TemporaryDirectory() as d:
             path = Path(d) / "outbox.db"

@@ -177,11 +177,20 @@ python3 benchmarks/job-boundaries/mobile_sync.py
 uv run --no-project --python 3.12 benchmarks/job-boundaries/mobile_client.py
 ```
 
-Expect six tests in three programs. The first delays replies and skips two. The [sync responder](mobile_sync.py) applies +7 and holds the reply beyond the client's 300 ms timeout. A retry with the same edit ID returns 7 without repeating the write. The next edit adds 4. A late 7 cannot replace 11. Reusing the first ID for +99 fails. A second test refuses the wrong operation or attempt while a request is pending.
+Expect eight tests in three programs. In the first, the responder skips two replies. To test loss after transmission, run `python3 benchmarks/job-boundaries/mobile_sync.py Sync.test_udp_relay`. The client, relay and echo server run in separate processes on IPv4 loopback. The relay receives all five UDP replies in both runs.
+
+| Relay policy | Client receives | Added delay on the reply path |
+|---|---|---|
+| Forward all | 1, 2, 3, 4, 5 | None |
+| Drop 2 and 4 | 1, 3, 5 | At least 300 ms per forwarded reply |
+
+The test checks the reply IDs, minimum elapsed time and empty receive queue. The relay only affects messages sent through it. Host settings stay unchanged. Use a network emulator to test packet loss below the socket layer.
+
+The [sync responder](mobile_sync.py) applies +7 and holds the reply beyond the client's 300 ms timeout. A retry with the same edit ID returns 7 without repeating the write. The next edit adds 4. A late 7 cannot replace 11. Reusing the first ID for +99 fails. A second test refuses the wrong operation or attempt while a request is pending.
 
 The restart check stores the edit and attempt in SQLite before sending. The first client times out and exits. A fresh client retries. The responder deliberately delivers the old reply first. The edit stays pending until the reply to attempt two arrives. The total is 7 after one write. Reopening the completed outbox sends nothing.
 
-This fixture uses local socket pairs, one synthetic account and receipts in one process. For real clients, store the operation and receipt durably with the change, scope IDs by account and verify the request payload. The example controls reply order without simulating transport packet loss.
+Run `python3 benchmarks/job-boundaries/mobile_sync.py Sync.test_responder_restart` for the other side of the exchange. The responder commits +7 and its receipt in one SQLite transaction, exits with code 17 and sends no reply. A new process opens the same database. The retry returns the saved 7. After +4, another replay still returns 7 and the total stays 11. Changing +7 to +99 fails. A second synthetic account can reuse the ID independently and finishes at 2. The test checks three receipts. In an app, derive the account from the authenticated caller and retain receipts through the retry window. This covers writes in one database. External actions need their own duplicate protection.
 
 The [Python client](mobile_client.py) requests blocked networking, stages the same program and asks for termination after either exit status or a failed file write. The transport is simulated. No device or hosted execution is involved.
 
