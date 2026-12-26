@@ -177,3 +177,23 @@ bash benchmarks/job-boundaries/snippets.sh
 Each interpreter adds the same three integers from stdin in a fresh working directory. Require three totals of `42` and a zero exit status. Reject a wrong total and a correct total with exit 7. The check runs in one network-disabled container with a read-only root and a writable temporary directory. It leaves the local image in Docker's cache. The ten-second limit applies to each subprocess. No hosted startup, security or response-time guarantee follows from this test.
 
 Agent prompt: Explain when a viewer may reconnect, who owns the stop request and which parts of a ten-second response budget the local image check excludes.
+
+The script prints the architecture, exact installed interpreter versions and local image ID. To repeat without a build, pass `--local-image` and the full `sha256:` ID of your trusted build to the same script. The second pass pins one input in memory. Editing the source after Python runs leaves Node and R on the approved bytes. Reading the changed file separately gives 43. A fresh directory alone cannot isolate untrusted users.
+
+## Do ten-second commands give a ten-second answer?
+
+From the repository root with curl and Python 3.12, read the archived data only.
+
+```bash
+(
+  set -e
+  data=$(mktemp)
+  trap 'rm -f "$data"' EXIT
+  curl -fsSL https://raw.githubusercontent.com/perceptron-papers/code-floo-sandbox-cold-start-measured-50-times/805242ecc927f38fcbcb802f2b7113f8ff2a693b/results.json -o "$data"
+  python3 benchmarks/job-boundaries/ten_seconds.py "$data"
+)
+```
+
+Five checks verify the pinned archive digest, 50 distinct first results, missing and duplicate rows, changed output and a separate warm-time calculation. The [original driver](https://github.com/perceptron-papers/code-floo-sandbox-cold-start-measured-50-times/blob/805242ecc927f38fcbcb802f2b7113f8ff2a693b/cold_start.py) saved three repeat durations per machine without the outputs. Count only the 50 first commands for correctness. The archive comes from Perceptron Papers, a Floo affiliate.
+
+Expect 50/50 Python command calls under ten seconds and 49/50 sums of creation time and first command time under ten seconds. This measures neither Node nor R. The model uses [published rates](https://getfloo.com/docs/guides/sandbox-sizes#pricing) and three two-second snippets at 1 vCPU with 512 MiB. Two four-second waits at the 0.25 vCPU floor bring assumed VM usage to 0.00012917 credits. A real invoice also depends on setup, teardown, worker activity, storage and plan terms.
