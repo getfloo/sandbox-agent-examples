@@ -12,7 +12,7 @@ Run the [Jupyter replay](../kernel-replay/) with `WAIT_FIVE_MINUTES=1` to compar
 uv run --no-project --python 3.12 --with floo-sandbox==0.7.0 python -I benchmarks/job-boundaries/client.py
 ```
 
-A mock transport checks ports 3000 and 8000. Six local application decisions cover a guest, reader and admin. The client drains an interrupt byte and sends two live resizes to a fake process. It skips a resize after exit and rejects resizing a command without a terminal. No listener, browser or user authentication is involved.
+A mock transport checks ports 3000 and 8000. The Python 0.7.0 client rejects duplicate, zero, out-of-range and nine-port requests. Four invalid terminal dimensions are rejected before resize. Six local application decisions cover a guest, reader and admin. The client drains an interrupt byte and sends two live resizes to a fake process. It skips a resize after exit and rejects resizing a command without a terminal. No listener, browser or user authentication is involved.
 
 ## Does a terminal receive Ctrl+C and does group termination reach every process?
 
@@ -22,7 +22,23 @@ With Docker and a local Python 3.12 bookworm image:
 docker run --rm --pull=never --network none --read-only --user 65534:65534 -i python:3.12-bookworm python -IB - < benchmarks/job-boundaries/terminal.py
 ```
 
-Expect two Linux tests. The bridge holds the PTY master while two successive local socket connections send dimensions. The same foreground PID reports 32 rows by 110 columns, then 40 by 132. The bridge ignores a stale resize, a duplicate sequence and an interrupt from the old connection. The new connection sends Ctrl+C with terminal signals enabled. In a separate test the supervisor handles a group termination signal at timeout, observes its separate-session child's CPU clock advance, and reaps the child. This demonstrates local process semantics only. It does not test a hosted kill path or prove delivery through a browser terminal.
+Expect three Linux tests. The bridge holds the PTY master while two successive local socket connections send dimensions. The same foreground PID reports 32 rows by 110 columns, then 40 by 132. The bridge ignores a stale resize, a duplicate sequence and an interrupt from the old connection. The new connection sends Ctrl+C with terminal signals enabled. In a separate test the supervisor handles a group termination signal at timeout, observes its separate-session child's CPU clock advance, and reaps the child. This demonstrates local process semantics only. It does not test a hosted kill path or prove delivery through a browser terminal.
+
+The raw-mode test sends ordinary input and Ctrl+C through the current connection. A delayed keystroke and interrupt from the old connection must be refused. The foreground program reads exactly `x` and byte 3. It exits with a different code if it receives SIGINT. Contrast this with the signal-enabled test above.
+
+### Can I replay the resize and keys from Chromium?
+
+With Python 3.12, Playwright 1.58.0 and its Chromium installed, run the following from the repository root in Bash. Use a local Docker engine with the same image as above.
+
+```bash
+(
+  set -e
+  frame=$(python3 -IB benchmarks/job-boundaries/keys.py)
+  docker run --rm --pull=never --network none --read-only --user 65534:65534 -i python:3.12-bookworm python -IB - --browser "$frame" < benchmarks/job-boundaries/terminal.py
+)
+```
+
+The offline test page uses 8 by 16 pixel cells and captures a resize to 1056 by 640 pixels. Its key handler maps `x` and Ctrl+C to bytes 120 and 3. Linux receives the recorded frame `[40, 132, 120, 3]` and checks the same three cases. The default run uses those values without Chromium. Neither run exercises a live browser terminal, remote transport or a specific editor.
 
 ## What if the log viewer stops reading?
 
