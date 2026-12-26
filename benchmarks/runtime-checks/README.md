@@ -28,7 +28,7 @@ The SDK sends requests to a local fake. Prebuilding the recipe starts zero jobs 
 
 ## Install only approved wheels
 
-Use Python 3.12 with pip and system timezone data on Linux or macOS. The first script checks one wheel. The second checks an app and its dependency in fresh targets. Never generate your approval hash from an untrusted download.
+Use Python 3.12 with pip 24+ and system timezone data on Linux or macOS. The first script checks one wheel. The second checks an app and its dependency in fresh targets. Never generate your approval hash from an untrusted download.
 
 ```bash
 python3 benchmarks/runtime-checks/london.py
@@ -39,8 +39,12 @@ The March 29, 2026 inputs skip 01:30. The October 25 inputs both display 01:30 w
 
 ```text
 2 staged, 2 installed, London fold=1
+reused environment would install only brief-fixture despite missing clock wheel
+same resolver with --ignore-installed rejected the missing wheel
 rejected unpinned, changed and missing dependency
 ```
+
+The script removes the dependency wheel and adds a previously installed copy to the resolver’s search path. The first dry run succeeds despite the incomplete directory. Repeat with `--dry-run --ignore-installed` and pip refuses the same directory. The final install into an empty target fails too. All steps disable the pip cache.
 
 The replay uses synthetic wheels and no mirror credentials. It does not test a private route or a hosted firewall. [Check the Floo SDK network settings offline](../package-mirror/) before choosing between staging files and allowing a mirror hostname.
 

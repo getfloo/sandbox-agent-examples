@@ -172,3 +172,27 @@ worker 0.0010 other 0.0040 unallocated 0.0005
 ```
 
 Expect 12 tests. The failure stays with A even after reordering both inputs. Missing, duplicate, extra and conflicting records stop reconciliation. The fixture simulates deletion by clearing metadata. It assumes a trusted coordinator and measures no real usage. If the original identity was never saved, flag the amount for reconciliation instead of matching a reused label.
+
+## What if the worker handles overlapping retries?
+
+Run from the repository root with Python 3.10 or later.
+
+```bash
+(
+  cd benchmarks/intermittent-edit/repair-cost
+  python3 overlap.py
+  python3 -m unittest test_overlap
+)
+```
+
+The worker costs USD 0.0010 in the synthetic export above. One possible allocation gives each of ten equal time slots one tenth of that cost, split equally among distinct active jobs. A runs alone for three slots, A's retry overlaps B for four, B runs alone for two and the worker sits idle for one. Two concurrent attempts on the same job get one share together. Each attempt still has its own direct costs.
+
+```text
+A 42 shipping worker=0.0005 total=0.0040
+B 42 discount worker=0.0004 total=0.0019
+idle=0.0001 other=0.0040 unallocated=0.0005
+```
+
+The totals include each job's worker share. The five amounts 0.0040, 0.0019, 0.0001, 0.0040 and 0.0005 sum to the original USD 0.0105. Job intervals come from the controller. Floo reports one worker total. This policy cannot recover each customer's actual CPU on that worker or its share of stored files.
+
+Agent prompt: Show the direct and allocated costs separately. Which amounts stay outside customer totals? Refuse a provisional export or an unresolved outcome.
