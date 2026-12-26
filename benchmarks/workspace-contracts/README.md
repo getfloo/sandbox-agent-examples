@@ -67,6 +67,20 @@ Nine tests check an application controller. Two SQLite connections reproduce an 
 
 A separate case hashes two fixed Python programs. Only the approved bytes run and print `patched`. The replay uses synthetic inventory and trusted records. It cannot verify a hosted image, enumerate provider caches or guarantee remote execution after a crash. Record creates before requesting them, reconcile lost replies and recheck authorization at the executor.
 
+## Recheck a signed approval and a temporary input grant
+
+Use Python 3.12 and OpenSSL 3 or later on Linux or macOS. Run from the repository root.
+
+```bash
+python3 -IB benchmarks/workspace-contracts/dispatch.py -v
+```
+
+Eight local tests use temporary keys, a synthetic image reference and a saved JSON response. OpenSSL signs the image reference and approval revision together. A policy change, a new verification key or a different digest requires fresh approval.
+
+The controller checks the job, object, digest and expiry before reading and before starting the fixed consumer. Expiry at the read boundary prevents the read. Expiry during staging discards the copy. Renewal needs a new grant and a fresh copy. Only the approved input reaches the consumer, which returns 42 cents.
+
+This is a single local controller with a synthetic clock. It signs an approval statement. It never pulls an image, issues cloud credentials or calls a private API. Separate directories here provide no security boundary. A real executor must enforce the current decision at launch. Expiry cannot retract delivered bytes.
+
 ## Check Python options before selecting a provider
 
 With uv, setup can download Python and the SDK.
@@ -75,6 +89,6 @@ With uv, setup can download Python and the SDK.
 uv run --no-project --python 3.12 --with floo-sandbox==0.7.0 python -I benchmarks/workspace-contracts/options.py
 ```
 
-Four settings fail before transport. A domain allowlist reaches a local mock. The private SDK transport hook is version-specific. No identity, network route or hosted policy was exercised.
+Four unsupported settings fail before transport. Combining a domain allowlist with a network block also fails. The mock checks that two separate creates carry the expected allowlist and block. The private SDK transport hook is version-specific. No identity, network route or hosted policy was exercised.
 
 Agent prompt: Compare the data in a Git archive with the files recovered in CI. Identify the observed event and separate app checks from machine guarantees.

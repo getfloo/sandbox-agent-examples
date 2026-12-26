@@ -1,11 +1,12 @@
 """Pin the client, reject unsupported options before transport and inspect real requests."""
+from functools import partial
 from importlib.metadata import version
 from unittest.mock import patch
 from floo_sandbox import App, Sandbox, carrier
 from floo_sandbox.exception import InvalidError
 
 
-def reply(kept, path, body, headers, *, waits):
+def reply(requests, kept, path, body, headers, *, waits):
     op = path.split("/")[-1]
     if op == "direct":
         return {}, b""
@@ -13,8 +14,7 @@ def reply(kept, path, body, headers, *, waits):
     if op == "app":
         return {"app_id": "fixture"}, b""
     if op == "create":
-        if args["network"] != {"domains": ["mirror.invalid"], "cidrs": []}:
-            raise RuntimeError("unexpected allowlist")
+        requests.append(args["network"])
         return {"sandbox_id": "fixture"}, b""
     if op == "session":
         return {}, b""
@@ -42,13 +42,26 @@ def check():
             else:
                 raise RuntimeError("review support for " + key)
         wire.assert_not_called()
+    requests = []
     with patch.dict("os.environ", {"FLOO_API_KEY": "fixture", "FLOO_ORG_ID": "org-fixture",
                                    "FLOO_API_URL": "http://127.0.0.1:1"}, clear=True):
-        with patch.object(carrier, "_asked", reply):
+        with patch.object(carrier, "_asked", partial(reply, requests)):
             app = App.lookup("fixture", create_if_missing=False)
+            try:
+                Sandbox.create(app=app, block_network=True, outbound_domain_allowlist=["mirror.invalid"])
+            except InvalidError as exc:
+                if "block_network" not in str(exc):
+                    raise
+                print("block plus allowlist rejected")
+            else:
+                raise RuntimeError("expected conflicting network options to fail")
             task = Sandbox.create(app=app, outbound_domain_allowlist=["mirror.invalid"])
             task.terminate(wait=True)
-            print("one hostname serialized, mocked transport")
+            offline = Sandbox.create(app=app, block_network=True)
+            offline.terminate(wait=True)
+    if requests != [{"domains": ["mirror.invalid"], "cidrs": []}, {"blocked": True}]:
+        raise RuntimeError("unexpected network fields")
+    print("one hostname and one outbound block serialized separately, mocked transport")
 
 
 if __name__ == "__main__":
