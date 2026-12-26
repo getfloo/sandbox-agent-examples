@@ -61,11 +61,25 @@ python3 benchmarks/runtime-checks/local_input.py
 - On March 29, 2026, neither candidate returns 01:30. Reject it even if an offset was supplied. 02:30 resolves to 01:30 UTC.
 - On October 25, 01:30 requires a choice. +0100 selects 00:30 UTC and +0000 selects 01:30 UTC. The replay rejects +0200, then checks that repeating the first choice still leaves two distinct UTC instants.
 
-This tests local resolution. A deployed calendar also needs a durable event ID and a rule for retries. The example starts no scheduler.
+On Linux or macOS, replay each attempt in a fresh process with a temporary SQLite database. The process gets its own `TZ`. Fixed instants keep the test independent of the clock.
+
+```bash
+python3 benchmarks/runtime-checks/calendar_retry.py
+```
+
+The first London occurrence commits and loses its reply. The second commits before the first retries under UTC. A unique key on calendar ID and UTC instant keeps two rows after both retries. Reusing the first key with different input fails. The receipt covers the SQLite write only. For a once-daily job, key by calendar and business date instead. No scheduler runs.
+
+Check the Python SDK requests with uv. Setup can download the pinned package. The service is a local fake.
+
+```bash
+uv run --no-project --python 3.12 benchmarks/runtime-checks/runtime_requests.py -v
+```
+
+Expect two tests. Only the first command sends the London override. A successful command exit and a volume commit are separate requests. The fake cannot verify remote timezone data or file persistence.
 
 ## Separate block and file entry failures
 
-Use Docker with the local `python:3.12-bookworm` image. The script refuses to pull an image. It starts a disposable network-disabled container with three small temporary filesystems and a read-only root.
+Use a local Docker context on a Unix socket with the `python:3.12-bookworm` image and no DOCKER_HOST. The script refuses to pull an image. It starts a disposable network-disabled container with four small temporary filesystems and a read-only root.
 
 ```bash
 bash benchmarks/runtime-checks/disk.sh
@@ -79,6 +93,15 @@ The first two probes fill a 64 KiB temporary filesystem and exhaust the file ent
 revision=2 interrupted on ENOSPC, peer B verified
 fresh process recovered A revision=1 total=42
 ```
+
+A second directory on the full disk fails too. Renaming the complete revision across mounts fails with EXDEV. The writer rejects a short copy, verifies the complete copy against the original receipt and replaces the file on the destination. Next the checkpoint fills while scratch remains writable. A fresh process must still recover revision 1.
+
+```text
+same disk ENOSPC, cross-device EXDEV, destination copy verified
+checkpoint ENOSPC, scratch writable, previous checkpoint verified
+```
+
+The fourth filesystem models a separately sized destination. Pending writes to a [Floo volume](https://getfloo.com/docs/guides/sandbox-files#write-to-a-volume) on a disk-backed Agent Computer use its own disk.
 
 This simulates a single notebook writer with Python processes in one local container. The temporary files disappear when the container exits. For hosted acceptance, check the saved output and the other student's write separately on two Agent Computers. A saved result cannot restore live variables.
 
