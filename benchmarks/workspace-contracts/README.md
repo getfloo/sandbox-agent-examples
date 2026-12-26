@@ -4,6 +4,8 @@
 
 Start at the repository root. All inputs are synthetic. No account, provider key or hosted VM is needed.
 
+[Check a Capy dock wake locally](dock/). Verify the old files and new launch credentials against a mock provider.
+
 ## Recover one coding workspace per customer
 
 [Run the restart and quota tests](recover/) with a temporary database and the published Python SDK. Check the original ID before a new name match can reach a customer.
