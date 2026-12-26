@@ -126,6 +126,19 @@ In a hosted evaluator, keep the job and accepted result outside the test VM. Use
 
 > Agent prompt: run both checks locally. Explain why episode 7 gets a zero and the two cancelled episodes get no grade. Show that an exhausted job cannot start a third time.
 
+## Can I pause a batch and reject old work after resuming?
+
+From the repository root with Python 3.12, run the existing sorting actor against a local SQLite coordinator.
+
+```bash
+python3 benchmarks/cpu-rollouts/test_pause.py
+```
+
+Expect four tests. A pause keeps the zero for episode 7, blocks the late result for 8 and holds 9 in the queue. The controller needs confirmation that the old attempts ended before resuming. One of two concurrent requests advances the batch epoch. A delayed pause, cleanup or queue message from the old epoch has no effect.
+
+The completed path prints `4 starts, 3/3 graded, reward 2/3, zero retained`. A second interruption can exhaust the two-start cap and leave an episode ungraded. Keep the experiment inputs fixed across resumes. This example uses one database per experiment, serializes writes locally and simulates teardown receipts. It never calls a model or a hosted service.
+
+
 ## Can I correct a grader without rerunning the policy?
 
 Use the saved outputs when the task, seed and policy stay fixed and only the rubric changes. The toy worker sorts a list. One rubric checks only whether all the original numbers came back. The corrected rubric also checks their order.

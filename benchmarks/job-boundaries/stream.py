@@ -3,6 +3,8 @@
 # dependencies = ["floo-sandbox==0.7.0"]
 # ///
 """Exercise the released client with a scripted transport. No guest or network."""
+import asyncio
+from hashlib import sha256
 import sqlite3
 import tempfile
 import threading
@@ -61,6 +63,9 @@ class Fixture:
         if op == "run":
             if fields["timeout"] != 30:
                 raise AssertionError("wrong timeout")
+            if self.case == "race":
+                progress = b"started\nPASS setup\nanswer: 4"
+                return {"process_id": "job", "chunks": [[1, len(progress)]], "ended": False}, progress
             return {"process_id": "job", "chunks": [[1, 8]], "ended": False}, b"started\n"
         if op == "output":
             after = fields["after"]
@@ -69,6 +74,9 @@ class Fixture:
             self.pending.set()
             if not self.release.wait(10):
                 raise AssertionError("controller did not release reader")
+            if self.case == "race":
+                # Command finished before teardown. Final output arrives without a newline.
+                return {"chunks": [[1, 1]], "ended": True, "returncode": 0}, b"2"
             if self.case == "disconnect":
                 raise exception.ConnectionError("output interrupted")
             return {"chunks": [[2, 5]], "ended": True,
@@ -87,6 +95,15 @@ class Fixture:
         raise AssertionError(op)
 
 
+def decide(journal, owner, attempt, outcome):
+    """App policy. Use the authenticated owner, current attempt and server-side verdict."""
+    with closing(sqlite3.connect(journal)) as db, db:
+        return db.execute(
+            "UPDATE job SET outcome=? WHERE owner=? AND attempt=? AND outcome='running'",
+            (outcome, owner, attempt),
+        ).rowcount == 1
+
+
 class Reader(unittest.TestCase):
     def setUp(self):
         self.assertEqual(version("floo-sandbox"), "0.7.0")
@@ -103,6 +120,55 @@ class Reader(unittest.TestCase):
         self.assertTrue(self.backend.pending.wait(10))
         self.assertIsNone(command.poll())
         return command
+
+    def race(self, stop_first):
+        command = self.start("race")
+        with closing(sqlite3.connect(self.journal)) as db, db:
+            db.execute("CREATE TABLE job(owner, attempt PRIMARY KEY, outcome)")
+            db.execute("INSERT INTO job VALUES ('alice', ?, 'running')", (ID,))
+        self.assertFalse(decide(self.journal, "bob", ID, "stopped"))
+        self.assertFalse(decide(self.journal, "alice", "old", "stopped"))
+
+        async def disconnect():
+            lines = aiter(command.stdout)
+            self.assertEqual(await anext(lines), "PASS setup\n")
+            waiting = asyncio.create_task(anext(lines))
+            await asyncio.sleep(0)  # let the reader wait for the rest of the line
+            self.assertFalse(waiting.done())
+            waiting.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await waiting
+
+        asyncio.run(disconnect())
+        self.assertIsNone(command.poll())
+        self.assertNotIn("terminate", self.backend.calls)
+        if stop_first:
+            self.assertTrue(decide(self.journal, "alice", ID, "stopped"))
+            self.assertEqual(stop(ID, ID, self.controller, self.journal), 137)
+        else:
+            self.backend.release.set()
+
+        # Same live handle. Neither the progress line nor a partial answer is a result.
+        self.assertTrue(self.backend.done.wait(10))
+        tail = command.stdout.read()
+        self.assertEqual(tail, "answer: 42")
+        self.assertEqual(command.wait(), 0)
+        self.assertEqual(decide(self.journal, "alice", ID, "passed"), not stop_first)
+        self.assertFalse(decide(self.journal, "alice", ID, "stopped"))
+        # Cleanup is necessary even when the result wins.
+        self.assertEqual(stop(ID, ID, self.controller, self.journal), 137)
+        self.assertEqual(self.backend.calls.count("terminate"), 1)
+        self.assertEqual(self.backend.calls.count("run"), 1)
+        with closing(sqlite3.connect(self.journal)) as db:
+            result, = db.execute("SELECT outcome FROM job").fetchone()
+        self.assertEqual(result, "stopped" if stop_first else "passed")
+        print(f"{result}: command 0, machine 137, {tail}, one cleanup")
+
+    def test_stop_before_result(self):
+        self.race(True)
+
+    def test_result_before_stop(self):
+        self.race(False)
 
     def test_slow_viewer(self):
         command = self.start("slow")
@@ -180,6 +246,75 @@ class Reader(unittest.TestCase):
         self.assertEqual(self.backend.calls.count("run"), 1)
         self.assertEqual(stop(ID, ID, self.controller, self.journal), 137)
         print("lost output: command outcome unknown, original ID checked, no rerun")
+
+
+class SavedProject(unittest.TestCase):
+    """Fixture inventory comes from the app, never from customer-supplied IDs."""
+
+    def setUp(self):
+        self.enterContext(patch("socket.socket.connect", side_effect=AssertionError("offline")))
+        self.journal = Path(self.enterContext(tempfile.TemporaryDirectory())) / "controller.db"
+        self.files = {"editor": b"print(42)\\n", ID: b""}
+        self.bound = {"editor": ("alice", "saved"), ID: ("alice", "test-7")}
+        self.digest = sha256(self.files["editor"]).digest()
+        self.calls = []
+
+    def send(self, op, fields, data):
+        target = fields["sandbox_id"]
+        self.calls.append((target, op))
+        if op == "session":
+            return {}, b""
+        if op in ("read", "write"):
+            self.assertEqual(fields["path"], "/work/main.py")
+            if op == "read":
+                return {"whole": len(self.files[target])}, self.files[target]
+            self.files[target] = data
+            return {}, b""
+        if op == "wait":
+            return {"exit_code": None}, b""
+        if op == "terminate":
+            del self.files[target]
+            return {"exit_code": 137}, b""
+        raise AssertionError(op)
+
+    def stage(self, target):
+        # Trusted mapping already identifies the disposable test for this owner.
+        if self.bound.get(target) != ("alice", "test-7"):
+            raise PermissionError("wrong destination")
+        transport = wire.Remote(self.send)
+        try:
+            editor = Sandbox.from_id("editor", client=transport)
+            scratch = Sandbox.from_id(target, client=transport)
+            source = editor.filesystem.read_bytes("/work/main.py")
+            if sha256(source).digest() != self.digest:
+                raise ValueError("edit after approval")
+            scratch.filesystem.write_bytes(source, "/work/main.py")
+            if scratch.filesystem.read_bytes("/work/main.py") != source:
+                raise ValueError("copy mismatch")
+            # Simulate an edit in the original after the copy and a stop before exec.
+            self.files["editor"] = b"print(43)\\n"
+            return source
+        finally:
+            self.assertEqual(stop(target, target, transport, self.journal), 137)
+
+    def test_editor_survives_scratch_cleanup(self):
+        self.assertEqual(self.stage(ID), b"print(42)\\n")
+        self.assertEqual(self.files, {"editor": b"print(43)\\n"})
+        self.assertEqual([pair for pair in self.calls if pair[0] == "editor"],
+                         [("editor", "session"), ("editor", "read")])
+        self.assertNotIn("run", [op for _, op in self.calls])
+
+    def test_same_size_edit_before_copy(self):
+        self.files["editor"] = b"print(43)\\n"
+        with self.assertRaisesRegex(ValueError, "after approval"):
+            self.stage(ID)
+        self.assertEqual(self.files, {"editor": b"print(43)\\n"})
+        self.assertNotIn((ID, "write"), self.calls)
+
+    def test_reject_editor_as_destination(self):
+        with self.assertRaises(PermissionError):
+            self.stage("editor")
+        self.assertEqual(self.calls, [])
 
 
 if __name__ == "__main__":
