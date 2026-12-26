@@ -40,6 +40,32 @@ For a hosted job, pass `collect(sb, left, right)` a fresh Agent Computer with Py
 
 The helper caps each input and the output at 2 MiB. It checks the exit code before reading the result, compares the byte count with the reported size and verifies the sheet and headers. Keep the returned bytes outside the Agent Computer. These checks assume a trusted worker and small files. They do not authenticate the report or limit the size of expanded archives.
 
+## Can a user reopen a measured result after the sandbox is gone?
+
+With Git and uv on Linux or macOS, run the [order check](profile_tool.py) from the repository root.
+
+```bash
+uv run --no-project --python 3.12 benchmarks/workload-fit/profile_tool.py
+```
+
+Expect four tests. The SDK sends requests to a simulated transport. A real local child holds 24 MiB of scratch space, waits three seconds, adds 13 and 29 and prints 42. The launcher uses [wait4](https://docs.python.org/3/library/os.html#os.wait4) to return CPU seconds (user plus system), elapsed seconds and peak resident KiB for that child. The sample includes interpreter overhead. It cannot size the whole VM or tell you how many seconds Floo billed.
+
+The app records the owner, job and input digest in SQLite before dispatch. After cleanup it reopens the result from a fresh database connection. Reopening runs no second command. Another owner and a changed input with the same total both fail. A bad total or nonzero command exit leaves the claim unresolved. Reconcile that attempt before retrying. The test removes its temporary database on exit.
+
+For a real app, use the authenticated caller as owner and keep this record outside the Agent Computer. The example trusts its own program. Never use measurements supplied by customer code for billing. The `measure` function requests one 1-vCPU, 512 MiB machine and termination in a finally block. Calling it with a real Floo app uses credits. The tests use the Python 0.7.0 SDK with simulated service replies and no account.
+
+[Modeled idle cost](https://getfloo.com/docs/guides/sandbox-sizes#pricing) for 1,000 separate 30-minute waits on that size at its CPU floor:
+
+| State during the gap | Attached seconds per job | VM compute credits for the batch |
+|---|---:|---:|
+| Keep running | 1,800 | 9.375000 |
+| Sleep after five warm seconds | 5 | 0.026042 |
+| Already terminated | 0 | 0 |
+
+The rate is `0.25 × 0.045 + 0.5 × 0.015 = 0.01875` credits per attached hour. Assume no active processes or other requests during the gap. The model excludes the command, boot, termination, file storage, app, worker, database, model calls, plan fees and included credits. The example does not wait 30 minutes or start 1,000 machines.
+
+Agent prompt: Run the local check. Explain which result survives deletion of the job directory and why child CPU time cannot reconstruct the bill.
+
 ## What did a three-second command consume?
 
 Use Docker with a local Linux engine and the pinned Python 3.12 Bookworm image. If absent, fetch the image once with Docker. The test uses a disposable container with no network and a temporary filesystem. It never modifies host settings.
