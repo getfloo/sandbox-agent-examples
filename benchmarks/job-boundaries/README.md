@@ -66,7 +66,7 @@ Expect six tests. A missing or corrupt final file leaves the prior manifest curr
 
 A reader pins the prior version. After publication, the final file in that version disappears. The reader withholds the whole set, including when the file is replaced by the same-length result from the newer version. Restoring the original bytes lets both downloads finish separately. This small test buffers every result before returning any bytes.
 
-The controller retains a signed report after the job directory disappears. On simulated day one the app removes one reader. Another still gets the signed bytes. A different project, the wrong job, a changed count and a request at the 30-day boundary all fail. The app models access, without timed deletion or a hosted storage service.
+The controller signs the report and verifies the saved bytes before the job directory disappears. On simulated day one it rotates signing keys and removes one reader. The remaining reader can still download the old report using the original public key. A missing or wrong verification key, another project, the wrong job and a changed count all fail. Exactly at day 30 the old report expires and the day-one report still works. The app models access. It does not test timed deletion or hosted storage.
 
 A SQLite backup excludes a concurrent uncommitted edit. Independent writes leave the original at 2 and its copy at 3.
 
@@ -116,9 +116,11 @@ On macOS or Linux with Python 3.12 or later:
 python3 benchmarks/job-boundaries/schedule.py
 ```
 
-Four tests cover an application queue and a local datagram socket pair. With both slots busy, an urgent fix waits for a release, then starts before 500 queued jobs.
+Five tests cover an application queue and a local datagram socket pair. With both slots busy, an urgent fix waits for a release, then starts before 500 queued jobs.
 
 Under 20 consecutive slot releases with a new fix at each release, strict priority starts 20 fixes and zero nightly jobs. A limit of three consecutive fixes starts 15 fixes and five nightly jobs, in order within each queue. Slot 2 stays occupied throughout. Empty queues never hold up the other class. These are admission counts from a local policy. There is no provider scheduling or latency measurement.
+
+After three fixes a dispatcher process exits. Two SQLite connections compete to reserve the next job for the same completion. Exactly one reserves the first nightly job. Repeating the completion or naming the other slot changes nothing. Fix four gets the following opening. This tests a database reservation only. A lost response from a provider still requires reconciliation before another launch.
 
 Separately, two processes exchange five numbered messages. The responder waits at least 300 ms for each reply it sends and skips replies 2 and 4. It does not modify a network interface or measure packet loss.
 

@@ -189,49 +189,83 @@ class Results(unittest.TestCase):
 
     def test_report(self):
         with TemporaryDirectory() as trusted:
-            key, public = [Path(trusted) / f for f in ("key.pem", "public.pem")]
-            run_ssl("genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", key)
-            run_ssl("pkey", "-in", key, "-pubout", "-out", public)
+            keys = {}
+            reports = {}
+            grants = {("blue", "lee"), ("blue", "sam"), ("red", "lee")}
+            day = 86400
+            deadline = 30 * day
+
+            def rotate(name):
+                key, public = [Path(trusted) / f"{name}.{ext}" for ext in ("key", "pub")]
+                run_ssl("genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", key)
+                run_ssl("pkey", "-in", key, "-pubout", "-out", public)
+                keys[name] = public
+                return key
+
+            def issue(run, name, key, now, manifest):
+                payload = json.dumps(dict(project="blue", run=run, valid=300, key_id=name,
+                                          manifest=sha256(manifest).hexdigest(),
+                                          expires=now + deadline)).encode()
+                report, signature = [Path(trusted) / f"{run}.{ext}" for ext in ("json", "sig")]
+                report.write_bytes(payload)
+                run_ssl("dgst", "-sha256", "-sign", key, "-out", signature, report)
+                reports[run] = name, report, signature
+                return payload
+
+            def download(project, reader, run, now):
+                if (project, reader) not in grants or run not in reports:
+                    return None
+                # The app controls the key registry and report index.
+                name, report, signature = reports[run]
+                if name not in keys:
+                    return None
+                frozen = report.read_bytes()
+                status = run_ssl("dgst", "-sha256", "-verify", keys[name], "-signature", signature,
+                                 data=frozen, check=False)
+                if status.returncode:
+                    return None
+                fields = json.loads(frozen)
+                if (fields["project"], fields["run"], fields["key_id"]) != (project, run, name):
+                    return None
+                return frozen if now < fields["expires"] else None
+
+            first = rotate("v1")
             with TemporaryDirectory() as working:
                 job = Path(working)
                 seed(job / "graded")
                 publish(job, "graded")
                 body = (job / "current.json").read_bytes()
+                payload = issue("test-42", "v1", first, 0, body)
+                self.assertEqual(download("blue", "lee", "test-42", 0), payload)
             self.assertFalse(job.exists())
-            report, signature = [Path(trusted) / f for f in ("report.json", "report.sig")]
-            deadline = 30 * 86400
-            payload = json.dumps(dict(project="blue", run="test-42", valid=300, manifest=sha256(body).hexdigest(),
-                                      expires=deadline)).encode()
-            report.write_bytes(payload)
-            run_ssl("dgst", "-sha256", "-sign", key, "-out", signature, report)
-
-            # The signature protects the report. App permissions can change at any time.
-            grants = {("blue", "lee"), ("blue", "sam"), ("red", "lee")}
-
-            def download(project, reader, run, now):
-                if (project, reader) not in grants:
-                    return None
-                frozen = report.read_bytes()
-                status = run_ssl("dgst", "-sha256", "-verify", public, "-signature", signature,
-                                 data=frozen, check=False)
-                if status.returncode:
-                    return None
-                fields = json.loads(frozen)
-                if (fields["project"], fields["run"]) != (project, run) or now >= fields["expires"]:
-                    return None
-                return frozen
-
-            day_one = 86400
-            self.assertEqual(download("blue", "lee", "test-42", 0), payload)
+            del body
+            first.unlink()
+            second = rotate("v2")
+            with TemporaryDirectory() as working:
+                job = Path(working)
+                seed(job / "next")
+                newer = issue("test-43", "v2", second, day, validate(job, "next").encode())
+                self.assertEqual(download("blue", "sam", "test-43", day), newer)
             grants.remove(("blue", "lee"))
-            self.assertIsNone(download("blue", "lee", "test-42", day_one))
-            self.assertIsNone(download("red", "lee", "test-42", day_one))
-            self.assertIsNone(download("blue", "sam", "test-99", day_one))
-            self.assertEqual(download("blue", "sam", "test-42", day_one), payload)
+            self.assertIsNone(download("blue", "lee", "test-42", day))
+            self.assertIsNone(download("red", "lee", "test-42", day))
+            # Even a valid signature cannot authorize a different job.
+            reports["test-99"] = reports["test-42"]
+            self.assertIsNone(download("blue", "sam", "test-99", day))
+            del reports["test-99"]
+            self.assertEqual(download("blue", "sam", "test-42", day), payload)
             self.assertEqual(download("blue", "sam", "test-42", deadline - 1), payload)
             self.assertIsNone(download("blue", "sam", "test-42", deadline))
-            report.write_bytes(payload.replace(b'"valid": 300', b'"valid": 299'))
-            self.assertIsNone(download("blue", "sam", "test-42", day_one))
+            self.assertEqual(download("blue", "sam", "test-43", deadline), newer)
+            # Independent early-revocation case at day one.
+            old = keys.pop("v1")
+            self.assertIsNone(download("blue", "sam", "test-42", day))
+            self.assertEqual(download("blue", "sam", "test-43", day), newer)
+            keys["v1"] = keys["v2"]
+            self.assertIsNone(download("blue", "sam", "test-42", day))
+            keys["v1"] = old
+            reports["test-42"][1].write_bytes(payload.replace(b'"valid": 300', b'"valid": 299'))
+            self.assertIsNone(download("blue", "sam", "test-42", day))
 
     def test_interrupted_backup(self):
         with TemporaryDirectory() as d:
