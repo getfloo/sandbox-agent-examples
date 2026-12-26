@@ -62,7 +62,7 @@ Use Python 3.12 and OpenSSL 3 or later on macOS or Linux.
 python3 benchmarks/job-boundaries/results.py
 ```
 
-Expect six tests. A missing or corrupt final file leaves the prior manifest current. The first test has one publisher on a local filesystem. In the concurrent test, three publishers validate immutable sets of 300 files. The controller keeps its pointer in SQLite. One of two replacement callbacks commits. The superseded attempt and a replay cannot advance it. Readers verify all 300 digests in both the old and new sets.
+Expect seven tests. A missing or corrupt final file leaves the prior manifest current. The first test has one publisher on a local filesystem. In the concurrent test, three publishers validate immutable sets of 300 files. The controller keeps its pointer in SQLite. One of two replacement callbacks commits. The superseded attempt and a replay cannot advance it. Readers verify all 300 digests in both the old and new sets.
 
 A reader pins the prior version. After publication, the final file in that version disappears. The reader withholds the whole set, including when the file is replaced by the same-length result from the newer version. Restoring the original bytes lets both downloads finish separately. This small test buffers every result before returning any bytes.
 
@@ -70,13 +70,15 @@ The controller signs the report and verifies the saved bytes before the job dire
 
 A SQLite backup excludes a concurrent uncommitted edit. Independent writes leave the original at 2 and its copy at 3.
 
-For the two SQLite checks alone, run:
+For the three SQLite checks alone, run:
 
 ```bash
-python3 benchmarks/job-boundaries/results.py Results.test_sqlite Results.test_interrupted_backup
+python3 benchmarks/job-boundaries/results.py Results.test_sqlite Results.test_interrupted_backup Results.test_saved_revision
 ```
 
 The second backup stops after one page as a writer commits revision 2. A retained read transaction still sees revision 1. The controller discards the partial copy, starts a new backup, checks integrity and revision, then renames the closed file to a fresh path. A new connection refuses to substitute revision 2 for 1. This uses one publisher on one local filesystem. It does not recover a lost database connection.
+
+The third test closes the original connections and restores a saved backup into a fresh directory. A different database with the same revision passes SQLite integrity checks but fails the controller's digest check. The saved file stays at revision 1, the source advances to 2 and the branch reaches 3. A repeated restore refuses to overwrite that branch. The example reads a tiny backup into memory.
 
 ## Can I fetch only one failed case from a batch?
 
@@ -136,9 +138,11 @@ python3 benchmarks/job-boundaries/mobile_sync.py
 uv run --no-project --python 3.12 benchmarks/job-boundaries/mobile_client.py
 ```
 
-Expect five tests in three programs. The first delays replies and skips two. The [sync responder](mobile_sync.py) applies +7 and holds the reply beyond the client's 300 ms timeout. A retry with the same edit ID returns 7 without repeating the write. The next edit adds 4. A late 7 cannot replace 11. Reusing the first ID for +99 fails. A second test refuses the wrong operation or attempt while a request is pending.
+Expect six tests in three programs. The first delays replies and skips two. The [sync responder](mobile_sync.py) applies +7 and holds the reply beyond the client's 300 ms timeout. A retry with the same edit ID returns 7 without repeating the write. The next edit adds 4. A late 7 cannot replace 11. Reusing the first ID for +99 fails. A second test refuses the wrong operation or attempt while a request is pending.
 
-This fixture uses a local socket pair, one synthetic account and receipts in one process. For real clients, store the operation and receipt durably with the change, scope IDs by account and verify the request payload. The example controls reply order without simulating transport packet loss.
+The restart check stores the edit and attempt in SQLite before sending. The first client times out and exits. A fresh client retries. The responder deliberately delivers the old reply first. The edit stays pending until the reply to attempt two arrives. The total is 7 after one write. Reopening the completed outbox sends nothing.
+
+This fixture uses local socket pairs, one synthetic account and receipts in one process. For real clients, store the operation and receipt durably with the change, scope IDs by account and verify the request payload. The example controls reply order without simulating transport packet loss.
 
 The [Python client](mobile_client.py) requests blocked networking, stages the same program and asks for termination after either exit status or a failed file write. The transport is simulated. No device or hosted execution is involved.
 

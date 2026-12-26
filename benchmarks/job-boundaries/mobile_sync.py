@@ -1,7 +1,11 @@
 """Two local processes with a controlled late reply. No emulator or external API."""
+from contextlib import closing
 import json
 from multiprocessing import get_context
+from pathlib import Path
 import socket
+import sqlite3
+from tempfile import TemporaryDirectory
 import unittest
 
 
@@ -47,7 +51,95 @@ def apply(reply, pending, current):
     return reply["result"]
 
 
+def client(channel, path):
+    # One serial client. Persist the attempt before sending the edit.
+    with channel, closing(sqlite3.connect(path)) as db:
+        with db:
+            changed = db.execute("UPDATE pending SET attempt=attempt+1 WHERE result IS NULL")
+            if not changed.rowcount:
+                return
+            op, delta, attempt = db.execute("SELECT operation,delta,attempt FROM pending").fetchone()
+        send(channel, dict(operation=op, attempt=attempt, delta=delta))
+        channel.settimeout(0.3 if attempt == 1 else 5)
+        for _ in range(2):
+            try:
+                reply = receive(channel)
+            except socket.timeout:
+                if attempt == 1:
+                    return
+                raise
+            result = apply(reply, (op, attempt), None)
+            if result is None:
+                send(channel, {"ignored": reply["attempt"]})
+                continue
+            with db:
+                changed = db.execute("""UPDATE pending SET result=?
+                    WHERE operation=? AND attempt=? AND result IS NULL""", (result, op, attempt))
+                if changed.rowcount != 1:
+                    raise RuntimeError("attempt superseded")
+            return
+        raise RuntimeError("no current reply")
+
+
 class Sync(unittest.TestCase):
+    def test_client_restart(self):
+        with TemporaryDirectory() as d:
+            path = Path(d) / "outbox.db"
+            with closing(sqlite3.connect(path)) as db:
+                db.executescript("""
+                    CREATE TABLE pending(operation TEXT PRIMARY KEY, delta INTEGER,
+                                         attempt INTEGER, result INTEGER);
+                    INSERT INTO pending VALUES ('edit-A',7,0,NULL);
+                """)
+
+            def checkpoint():
+                with closing(sqlite3.connect(path)) as db:
+                    return db.execute("SELECT attempt,result FROM pending").fetchone()
+
+            receipts = {}
+            total = 0
+            # The parent holds the first response across two fresh client processes.
+            for number in (1, 2):
+                server, peer = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+                with server, peer:
+                    server.settimeout(6)
+                    task = get_context("spawn").Process(target=client, args=(peer, path))
+                    task.start()
+                    peer.close()
+                    try:
+                        req = receive(server)
+                        self.assertEqual(req, dict(operation="edit-A", attempt=number, delta=7))
+                        self.assertEqual(checkpoint(), (number, None))
+                        if req["operation"] not in receipts:
+                            total += req["delta"]
+                            receipts[req["operation"]] = total
+                        reply = dict(operation=req["operation"], attempt=number,
+                                     result=receipts[req["operation"]])
+                        if number == 1:
+                            held = reply
+                        else:
+                            send(server, held)
+                            self.assertEqual(receive(server), {"ignored": 1})
+                            self.assertEqual(checkpoint(), (2, None))
+                            send(server, reply)
+                        task.join(6)
+                        self.assertEqual(task.exitcode, 0)
+                    finally:
+                        if task.is_alive():
+                            task.terminate()
+                            task.join(2)
+                self.assertEqual(checkpoint(), (number, None if number == 1 else 7))
+            self.assertEqual((len(receipts), total), (1, 7))
+            # Reopening a completed outbox must not send a third edit.
+            server, peer = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+            with server, peer:
+                client(peer.dup(), path)  # Keep the peer open while checking the empty receive queue.
+                server.setblocking(False)
+                with self.assertRaises(BlockingIOError):
+                    receive(server)
+            self.assertEqual(checkpoint(), (2, 7))
+            print("client restart: stale attempt ignored, second accepted, one write of 7")
+
     def test_late_reply(self):
         parent, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
         process = get_context("spawn").Process(target=responder, args=(child,))
