@@ -5,10 +5,14 @@ import unittest
 from tempfile import TemporaryDirectory
 
 import editor
+import revision
 import workers
 
 
 class Sessions(unittest.TestCase):
+    def test_delayed_build(self):
+        revision.replay()
+
     def test_reconnect_resend_and_save(self):
         editor.replay()
 

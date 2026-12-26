@@ -48,9 +48,12 @@ With Python 3.10+, clangd and cc on arm64 or x86-64 macOS or Linux, run this fro
 
 ```bash
 python3 benchmarks/editor-recovery/builds.py
+python3 benchmarks/editor-recovery/revision.py
 ```
 
 One clangd process sees document versions 2 and 3 through the same pipes. The first binary returns 1 for 41. The second returns 0 for 42. Each JSON line includes the compiler target triple, reported machine, target macro and binary SHA-256. A machine/target mismatch stops the check. Matching labels cannot rule out emulation. Confirm native worker placement separately.
+
+The revision check keeps one clangd client open. Version 2 passes. Version 3 changes the open buffer while the saved file still passes. Save it and the test fails. Version 4 restores the original bytes. Reject the late version 2 result and require a fresh pass. The check compiles a private copy of one C file. For a project, freeze the dependencies and build flags too.
 
 ## Can a late diagnostic hide a new error?
 

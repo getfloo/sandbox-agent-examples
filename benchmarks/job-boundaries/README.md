@@ -180,6 +180,8 @@ Agent prompt: Explain when a viewer may reconnect, who owns the stop request and
 
 The script prints the architecture, exact installed interpreter versions and local image ID. To repeat without a build, pass `--local-image` and the full `sha256:` ID of your trusted build to the same script. The second pass pins one input in memory. Editing the source after Python runs leaves Node and R on the approved bytes. Reading the changed file separately gives 43. A fresh directory alone cannot isolate untrusted users.
 
+The last check drops the Python completion receipt after writing `42`. The caller retries the pure calculation in Node.js in a new directory. The caller checks the attempt, interpreter, version, command, input digest and output digest. It rejects the previous file even though both contain `42`. The in-memory receipts stand in for trusted app records. Reconcile any external writes before repeating a job with side effects.
+
 ## Do ten-second commands give a ten-second answer?
 
 From the repository root with curl and Python 3.12, read the archived data only.

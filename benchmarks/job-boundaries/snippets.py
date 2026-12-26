@@ -28,6 +28,59 @@ def check(command, payload=b"13\n-5\n34\n", expected=b"42\n"):
         raise ValueError("exit")
     if result.stdout != expected:
         raise ValueError("bytes")
+    return result.stdout
+
+
+def request(attempt, language, payload):
+    command = CASES[language]
+    return (attempt, language, version(command[0]), tuple(command), hashlib.sha256(payload).digest())
+
+
+def run_once(root, attempt, language, payload, *, lose_ack=False):
+    # The caller allocates these fixed attempt names. Keep receipts outside the guest.
+    identity = request(attempt, language, payload)
+    folder = root / attempt
+    folder.mkdir()
+    output = folder / "result"
+    result = check(CASES[language], payload)
+    output.write_bytes(result)
+    if lose_ack:
+        return None
+    return identity, hashlib.sha256(result).digest()
+
+
+def accepts(receipt, wanted, output):
+    return (receipt is not None and output.parent.name == wanted[0]
+            and receipt == (wanted, hashlib.sha256(output.read_bytes()).digest()))
+
+
+def retry():
+    original = b"13\n-5\n34\n"
+    edited = b"14\n-6\n34\n"
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        lost = run_once(root, "one", "Python", original, lose_ack=True)
+        old = root / "one" / "result"
+        if old.read_bytes() != b"42\n" or accepts(lost, request("one", "Python", original), old):
+            raise AssertionError("output alone cannot confirm completion")
+        receipt = run_once(root, "two", "Node.js", original)
+        path = root / "two" / "result"
+        wanted = request("two", "Node.js", original)
+        if not accepts(receipt, wanted, path):
+            raise AssertionError("fresh Node.js result missing")
+        if accepts(receipt, wanted, old):
+            raise AssertionError("accepted a different attempt’s file")
+        check(CASES["Node.js"], edited)  # Same answer, different input.
+        for other in (request("three", "Node.js", original),
+                      request("two", "R", original),
+                      request("two", "Node.js", edited),
+                      (*wanted[:2], "other version", *wanted[3:])):
+            if accepts(receipt, other, path):
+                raise AssertionError("accepted stale receipt")
+        path.write_bytes(b"43\n")
+        if accepts(receipt, wanted, path):
+            raise AssertionError("accepted replaced output")
+    print("retry: rejected missing receipt, attempt, interpreter, input, version and output changes")
 
 
 if __name__ == "__main__":
@@ -61,3 +114,4 @@ if __name__ == "__main__":
         else:
             raise AssertionError("accepted a bad result")
     print("rejected wrong output and nonzero exit")
+    retry()

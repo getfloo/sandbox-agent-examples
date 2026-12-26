@@ -11,7 +11,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from floo_sandbox import Image
+from floo_sandbox import App, Image, Sandbox, wire
 from floo_sandbox.image import dockerfile
 
 # Linux children of mcr.microsoft.com/playwright/python:v1.58.0-noble
@@ -29,6 +29,59 @@ def recipe(arch):
     if text.splitlines() != [f"FROM {BASE[arch]}", f"RUN python -m pip install {PACKAGE}"]:
         raise RuntimeError("recheck the base and package pin")
     return text
+
+
+def check_requests():
+    """Exercise the released client against a scripted image service."""
+    base = Image.from_registry(BASE["amd64"]).pip_install(PACKAGE)
+    changed = base.run_commands("mkdir /fixtures")
+    ready = set()
+    events = []
+    created = []
+
+    def send(op, fields, data):
+        if op == "app":
+            return {"app_id": "local"}, b""
+        events.append(op)
+        if op == "image":
+            ready.add(fields["dockerfile"])
+            return {"built": True}, b""
+        if op == "create":
+            text = fields["dockerfile"]
+            if fields.get("if_built") is True and text not in ready:
+                return {"built": False}, b""
+            if text not in ready or "command" in fields:
+                raise AssertionError("unexpected start or startup command")
+            created.append(text)
+            return {"sandbox_id": f"job-{len(created)}"}, b""
+        if op == "session":
+            return {}, b""
+        if op == "terminate":
+            return {"exit_code": 137}, b""
+        raise AssertionError(op)
+
+    with patch("socket.socket.connect", side_effect=AssertionError("no network")):
+        client = wire.Remote(send)
+        app = App.lookup("local", client=client)
+        prepared = base.build(app=app)
+        if events != ["image"] or created or hasattr(prepared, "object_id"):
+            raise AssertionError("preparation must return a recipe without starting a job")
+        print("mock prebuild: no job, no snapshot ID")
+        for label, image, needs_build in [
+            ("prepared", prepared, False), ("reuse", base, False),
+            ("changed recipe", changed, True), ("evicted", base, True),
+        ]:
+            if label == "evicted":
+                ready.clear()
+            events.clear()
+            before = len(created)
+            guest = Sandbox.create(app=app, client=client, image=image,
+                                   cpu=2, memory=2048, block_network=True, timeout=900)
+            guest.terminate(wait=True)
+            expected = (["create", "image"] if needs_build else []) + ["create", "session", "terminate"]
+            if events != expected or created[before:] != [dockerfile(image)]:
+                raise AssertionError((label, events))
+            print(f"mock {label}: {events.count('image')} image checks, 1 job")
 
 
 def docker(*args, stdin=None, timeout=45):
@@ -71,5 +124,6 @@ if __name__ == "__main__":
     for arch in BASE:
         recipe(arch)
     print("amd64 and arm64 recipes verified")
+    check_requests()
     if not args.recipes_only:
         check_image()
