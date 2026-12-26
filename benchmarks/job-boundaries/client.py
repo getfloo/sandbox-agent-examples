@@ -4,6 +4,7 @@ import os
 from unittest.mock import Mock, patch
 from floo_sandbox import App, Sandbox, carrier
 from floo_sandbox.container_process import ContainerProcess
+from floo_sandbox.exception import InvalidError
 
 PORTS = {3000: "app.invalid", 8000: "admin.invalid"}
 
@@ -59,9 +60,19 @@ def main():
     command._experimental_resize_pty(32, 110)
     command.stdin.write(b"\x03")
     command.stdin.drain()
-    process.resize.assert_called_once_with(32, 110)
+    command._experimental_resize_pty(40, 132)
+    process.wait.return_value = True
+    command._experimental_resize_pty(24, 80)
+    try:
+        ContainerProcess(process, pty=False)._experimental_resize_pty(24, 80)
+    except InvalidError:
+        pass
+    else:
+        raise RuntimeError("non-terminal accepted resize")
+    if [call.args for call in process.resize.call_args_list] != [(32, 110), (40, 132)]:
+        raise RuntimeError("unexpected resize requests")
     process.write.assert_called_once_with(b"\x03")
-    print("mock: two HTTPS URLs, six app policy decisions, resize and Ctrl+C sent")
+    print("mock: two HTTPS URLs, six app policy decisions, two live resizes, ended skipped, non-PTY rejected, Ctrl+C sent")
 
 
 if __name__ == "__main__":

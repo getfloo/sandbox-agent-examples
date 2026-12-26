@@ -3,6 +3,7 @@ import os
 import pty
 import select
 import signal
+import socket
 import subprocess
 import sys
 import termios
@@ -22,21 +23,68 @@ def read_until(fd, expected):
         data += chunk
 
 
+class Bridge:
+    """One controller holds the PTY. Each viewer connection has its own generation."""
+
+    def __init__(self, master):
+        self.master = master
+        self.generation = 0
+        self.sequence = 0
+
+    def connect(self):
+        self.generation += 1
+        self.sequence = 0
+        return self.generation
+
+    def interrupt(self, generation, data):
+        if generation != self.generation or data != b"\x03":
+            return False
+        return os.write(self.master, data) == 1
+
+    def resize(self, generation, sequence, rows, columns):
+        if generation != self.generation or sequence <= self.sequence:
+            return False
+        termios.tcsetwinsize(self.master, (rows, columns))
+        self.sequence = sequence
+        return True
+
+
+def dimensions(viewer, bridge, rows, cols):
+    # Synchronous Unix socket pair, one fixed-size frame per connection.
+    viewer.sendall(bytes((rows, cols)))
+    return tuple(bridge.recv(2, socket.MSG_WAITALL))
+
+
 class Commands(unittest.TestCase):
     def test_resize_and_interrupt(self):
         pid, master = pty.fork()
         if not pid:
-            signal.alarm(6)
-            signal.signal(signal.SIGWINCH, lambda *_: print("resize", *termios.tcgetwinsize(0), flush=True))
+            signal.alarm(8)
+            signal.signal(signal.SIGWINCH, lambda *_: print(
+                "resize", os.getpid(), *termios.tcgetwinsize(0), flush=True))
             signal.signal(signal.SIGINT, lambda *_: os._exit(42))
             print("ready", flush=True)
             while True:
                 signal.pause()
         try:
             read_until(master, b"ready")
-            termios.tcsetwinsize(master, (32, 110))
-            read_until(master, b"resize 32 110")
-            os.write(master, b"\x03")
+            bridge = Bridge(master)
+            first, peer = socket.socketpair()
+            with first, peer:
+                original = bridge.connect()
+                self.assertTrue(bridge.resize(original, 1, *dimensions(first, peer, 32, 110)))
+                read_until(master, f"resize {pid} 32 110".encode())
+            second, peer = socket.socketpair()
+            with second, peer:
+                current = bridge.connect()
+                self.assertTrue(bridge.resize(current, 1, *dimensions(second, peer, 40, 132)))
+                read_until(master, f"resize {pid} 40 132".encode())
+                self.assertFalse(bridge.resize(original, 2, 24, 80))
+                self.assertFalse(bridge.resize(current, 1, 24, 80))
+                self.assertEqual(termios.tcgetwinsize(master), (40, 132))
+                self.assertFalse(bridge.interrupt(original, b"\x03"))
+                second.sendall(b"\x03")
+                self.assertTrue(bridge.interrupt(current, peer.recv(1)))
         finally:
             _, status = os.waitpid(pid, 0)
             os.close(master)
