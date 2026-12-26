@@ -4,9 +4,11 @@ from importlib.metadata import version
 from math import ceil
 import subprocess
 import sys
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
+from floo_sandbox import Sandbox, wire
 from floo_sandbox.container_process import ContainerProcess
+from floo_sandbox.exception import InternalFailure, NotFoundError
 from floo_sandbox.size import fitted, sized
 
 
@@ -31,6 +33,53 @@ def diagnosis(status, attempt, evidence):
     if status == 137 and evidence == Evidence(attempt, "process killed by OOM"):
         return "matched memory kill"
     return "unknown"
+
+
+def separate_results():
+    """Replay records captured by an app. A worker can disappear before reporting its child."""
+    worker = Attempt("table", "worker", 2, "loop-B")
+    child = Attempt("table", "child", 2, "grade-B")
+
+    def send(op, fields, data):
+        if op == "session":
+            return {}, b""
+        if op == "wait" and fields["seconds"] == 0:
+            return {"exit_code": {worker.machine: 137, child.machine: None}[fields["sandbox_id"]]}, b""
+        if op == "run" and fields["sandbox_id"] == child.machine:
+            return {"process_id": child.process_instance, "chunks": [], "ended": True,
+                    "returncode": -9}, b""
+        raise AssertionError(op)
+
+    with patch("socket.socket.connect", side_effect=AssertionError("offline")):
+        client = wire.Remote(send)
+        parent = Sandbox.from_id(worker.machine, client=client)
+        guest = Sandbox.from_id(child.machine, client=client)
+        # The stub supplies completed command output. No command or signal is sent.
+        grade = guest.exec("python3", "grade.py")
+        result = grade.wait()
+        if result != 137 or guest.poll() is not None:
+            raise AssertionError("a command can finish before its Agent Computer")
+        parent_status = parent.poll()
+        if parent_status != 137:
+            raise AssertionError("unexpected worker status")
+
+    for owner, expected in [(worker, ("matched memory kill", "unknown")),
+                            (child, ("unknown", "matched memory kill"))]:
+        event = Evidence(owner, "process killed by OOM")
+        observed = diagnosis(parent_status, worker, event), diagnosis(result, child, event)
+        if observed != expected:
+            raise AssertionError(observed)
+        print(f"synthetic event={owner.machine}: worker={observed[0]}, command={observed[1]}")
+
+    # Do not convert a missing command result or a restart to the worker's status.
+    for reason, error in [(None, NotFoundError), ("simulated restart", InternalFailure)]:
+        reply = Mock(returncode=None, timed_out=False, restarted=reason)
+        try:
+            ContainerProcess(reply).wait()
+        except error:
+            continue
+        raise AssertionError("expected missing or interrupted command")
+    print("child poll=None, command=137, worker=137, missing and restarted commands kept separate")
 
 
 def main():
@@ -74,6 +123,7 @@ def main():
     if diagnosis(statuses[2], current, event) != "timeout":
         raise RuntimeError("overwrote timeout")
     print("6 missing or unrelated signals rejected, matching event accepted, timeout preserved")
+    separate_results()
 
 
 if __name__ == "__main__":

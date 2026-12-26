@@ -119,6 +119,18 @@ A real child exits with 137. The SDK reads synthetic completion records for that
 
 The app checks an invented monitor record against the job, machine, attempt and process instance. Six cases stay unknown, including a missing record, a group counter and a prior attempt. Only a matching process kill is accepted. A timeout stays a timeout. A [Linux group counter](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory-interface-files) alone cannot identify a process. This test assumes a trusted monitor and supplies no evidence that a hosted job exposes that event.
 
+The same script also calls `Sandbox.poll()` and the child command's `wait()` through an offline transport. A worker and a command can both report 137 while the child Agent Computer has no exit code. Move the synthetic event between them. Only the named process may get the diagnosis.
+
+```text
+synthetic event=worker: worker=matched memory kill, command=unknown
+synthetic event=child: worker=unknown, command=matched memory kill
+child poll=None, command=137, worker=137, missing and restarted commands kept separate
+```
+
+A missing command return code and an interrupted command raise different SDK errors in the replay. Neither result inherits the worker's code. Keep the original attempt pending until its result and cleanup can be reconciled.
+
+Agent prompt: Which process would you resize if the event matched only the worker? What evidence is still missing for the command?
+
 ## Compare interactive jobs alone and during a batch
 
 ```bash

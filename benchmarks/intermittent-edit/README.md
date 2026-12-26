@@ -202,3 +202,23 @@ The listener loads the existing shipping fixture once. A separate process tests 
 Both listeners bind only to loopback on temporary ports. The tests check cleanup after an interrupted review. This local fixture makes no claim about a provider's public tunnel, timeout or billing. Use only the supplied synthetic files.
 
 Agent prompt: Explain why both previews returned HTTP 200. Keep the new revision but send the old price to the verifier and confirm the review fails.
+
+## What if the archive or free inode count changes after preflight?
+
+From the repository root, use a local Docker engine on a Unix socket, no DOCKER_HOST and a local `python:3.12-bookworm` image. The script never pulls an image.
+
+```bash
+bash benchmarks/intermittent-edit/archive_check.sh
+```
+
+[The check](archive_check.py) generates a small uncompressed ZIP in memory. It accepts exactly six known regular files under one directory. It compares the input with the approved digest, validates every name and checks the expected contents before writing. Only those checked bytes enter the private tree. This is a synthetic single-writer exercise with a fixed manifest. It accepts no external archives.
+
+The network-disabled container has a read-only root and one disposable 12-inode filesystem. A second writer consumes the remaining entries after two files. The private tree is discarded while the other writer's files remain. A new preflight stops until that writer removes its files. A fresh attempt checks every file before renaming the complete directory on the same mount, then checks all six again.
+
+```text
+rejected equal-size replacement, wrong directory and changed content
+ENOSPC after two files, blocks free, no published tree, other files intact
+fresh retry verified 6/6 files
+```
+
+Agent prompt: Explain why passing a free-space check does not reserve file entries. Which result can a reader open after each attempt? The local mount does not measure hosted filesystem capacity.
