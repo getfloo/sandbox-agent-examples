@@ -247,3 +247,14 @@ uv run --no-project --python 3.12 benchmarks/sdk-preflight/episodes.py --contain
 Expect one offline install and exits 31 then 0. A setup container installs a synthetic wheel once. Two fresh task containers mount those dependencies read-only, check the module digest, compute 42 and create the same answer path exclusively. The first exits with a deliberate error after writing. The second would fail if that answer survived. All three containers run with networking disabled. This checks local Docker behavior only. It does not run a deployed AgentEnv service or a hosted Agent Computer.
 
 Agent prompt: Run both local checks. Identify the ID that should survive a repair, which state must be fresh for each episode and which process owns cleanup.
+
+
+## Can I try the cart test before I create an app?
+
+Run the [Agent Computers page](https://getfloo.com/sandboxes) example with the Python SDK and a local transport. Setup may download the pinned Python package.
+
+```bash
+uv run --no-project --python 3.12 benchmarks/sdk-preflight/cart.py
+```
+
+Expect three tests. Existing and new app names exercise different lookup requests. Both files are written to a temporary directory and Python runs the cart test there. Changing the total to zero produces an assertion failure. All three paths request termination. The transport returns synthetic IDs. No app is created and no hosted VM state or billing is measured.
