@@ -94,6 +94,23 @@ def copy_revision(reader, target, expected, progress=None):
         partial.rename(target)
 
 
+def restore_saved(saved, branch, expected, digest):
+    # Tiny trusted fixtures. Each agent gets a new folder, including fresh WAL paths.
+    data = saved.read_bytes()
+    if sha256(data).digest() != digest:
+        raise ValueError("wrong backup bytes")
+    with TemporaryDirectory(dir=branch.parent) as work:
+        copy = Path(work) / "copy.db"
+        copy.write_bytes(data)
+        with closing(sqlite3.connect(copy)) as db:
+            if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise ValueError("bad copy")
+            if revision(db) != expected:
+                raise ValueError("wrong revision")
+        branch.mkdir()
+        copy.rename(branch / "work.db")
+
+
 class Results(unittest.TestCase):
     def test_publish(self):
         with TemporaryDirectory() as d:
@@ -310,6 +327,48 @@ class Results(unittest.TestCase):
                         copy_revision(fresh, lost, 1)
                     self.assertFalse(lost.exists())
                 print("partial withheld, retry 1, original 2, branch 3, stale retry refused")
+
+    def test_saved_revision(self):
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            db, saved, other, branch = [root / n for n in ("live.db", "one.db", "other.db", "agent")]
+            with closing(sqlite3.connect(db)) as live:
+                live.executescript("""
+                    PRAGMA journal_mode=WAL;
+                    CREATE TABLE t(n INTEGER);
+                    INSERT INTO t VALUES(1);
+                    CREATE TABLE value(label TEXT);
+                    INSERT INTO value VALUES('blue');
+                """)
+                live.execute("BEGIN")
+                copy_revision(live, saved, 1)
+                live.rollback()
+                receipt = sha256(saved.read_bytes()).digest()
+                live.executescript("UPDATE t SET n=2; UPDATE value SET label='gold';")
+
+            # Every original connection is gone. A valid database can share the revision.
+            other.write_bytes(saved.read_bytes())
+            with closing(sqlite3.connect(other)) as alt:
+                alt.executescript("UPDATE value SET label='grey';")
+                self.assertEqual(revision(alt), 1)
+                self.assertEqual(alt.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+            with self.assertRaisesRegex(ValueError, "wrong backup bytes"):
+                restore_saved(other, branch, 1, receipt)
+            with self.assertRaisesRegex(ValueError, "wrong revision"):
+                restore_saved(saved, branch, 2, receipt)
+            self.assertFalse(branch.exists())
+
+            restore_saved(saved, branch, 1, receipt)
+            with closing(sqlite3.connect(branch / "work.db")) as fork:
+                self.assertEqual(fork.execute("SELECT label FROM value").fetchone(), ("blue",))
+                fork.executescript("UPDATE t SET n=3;")
+            with self.assertRaises(FileExistsError):
+                restore_saved(saved, branch, 1, receipt)
+            for path, expected in ((saved, 1), (db, 2), (branch / "work.db", 3)):
+                with closing(sqlite3.connect(path)) as item:
+                    self.assertEqual(revision(item), expected)
+            self.assertEqual(sha256(saved.read_bytes()).digest(), receipt)
+            print("saved 1, source 2, branch 3, lookalike refused, retry preserved edits")
 
     def test_sqlite(self):
         with TemporaryDirectory() as d:
