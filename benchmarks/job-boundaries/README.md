@@ -122,6 +122,26 @@ Expect four [synthetic checks](android_result.py). A trusted runner records the 
 
 Agent prompt: Which evidence distinguishes an installation failure from an assertion failure? Identify a stale log that must never be used to pass a test.
 
+## Can Node stop a test and keep a preview open?
+
+From the repository root with Bash, npm and Node 22.19 or newer, run the three local checks.
+
+```bash
+bash benchmarks/job-boundaries/stop.sh
+```
+
+Setup installs `floo-sandbox@0.9.2` in a temporary directory. The fixture replaces fetch before creating the client. It supplies scripted replies for two commands on one Agent Computer.
+
+The reader sees `ready`. Calling `await run.kill()` targets the test only. The preview returns 0 in every case. The test outcome comes from `await run.wait()`.
+
+| Reply | Test outcome |
+|---|---|
+| Signal 9 | 137 |
+| The stop request reports a missing command and the original output records success | 0 |
+| The output reply cannot supply an exit status | `NotFoundError` |
+
+Keep the command handle in the trusted controller. These tests verify client requests and exit handling only. They cannot measure hosted cancellation time, check descendant cleanup or verify a live preview.
+
 ## Does closing stdout stop a test?
 
 ```bash
