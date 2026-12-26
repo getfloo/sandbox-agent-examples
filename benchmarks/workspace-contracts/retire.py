@@ -87,6 +87,22 @@ def admit(db, task, receipt):
         return "admitted"
 
 
+def claim(db, task, receipt):
+    """Consume an admission at handoff. A lost reply needs reconciliation."""
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        prior = db.execute("SELECT generation, machine, image FROM admissions WHERE task=?",
+                           (task,)).fetchone()
+        if prior is None or not receipt or prior != receipt[:3]:
+            return "blocked"
+        if db.execute("SELECT 1 FROM claims WHERE task=?", (task,)).fetchone():
+            return "reconcile"
+        if not eligible(db, receipt):
+            return "blocked"
+        db.execute("INSERT INTO claims VALUES (?)", (task,))
+        return "claimed"
+
+
 class LateArrival(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
@@ -101,6 +117,7 @@ class LateArrival(unittest.TestCase):
             CREATE TABLE pending(request TEXT PRIMARY KEY);
             CREATE TABLE allocated(machine TEXT PRIMARY KEY, image TEXT);
             CREATE TABLE inventory(machine TEXT PRIMARY KEY, image TEXT, state TEXT);
+            CREATE TABLE claims(task TEXT PRIMARY KEY);
             CREATE TABLE admissions(task TEXT PRIMARY KEY, generation INTEGER, machine TEXT, image TEXT);
             INSERT INTO policy VALUES (1,2,'base-v2');
             INSERT INTO allocated VALUES ('prior','base-v1'), ('replacement','base-v2');
@@ -140,8 +157,11 @@ class LateArrival(unittest.TestCase):
         def submit(program):
             receipt = (2, "replacement", sha256(program).hexdigest(), "approved")
             state = admit(self.controller, "job", receipt)
-            if state != "admitted":
+            if state == "blocked":
                 return state
+            decision = claim(self.observer, "job", receipt)
+            if decision != "claimed":
+                return decision
             # Use exactly the checked bytes. No second lookup by mutable name.
             return subprocess.check_output([sys.executable, "-ISB", "-"],
                                            input=program, timeout=5).decode().strip()
@@ -149,7 +169,45 @@ class LateArrival(unittest.TestCase):
         self.assertEqual(admit(self.controller, "job", None), "blocked")
         self.assertEqual(submit(b"print('old')"), "blocked")
         self.assertEqual(submit(patched), "patched")
-        self.assertEqual(submit(patched), "recorded")
+        self.assertEqual(submit(patched), "reconcile")
+
+    def test_revocation_after_enqueue(self):
+        self.assertEqual(admit(self.controller, "job", Rotation.receipt), "admitted")
+        with self.observer as db:
+            db.execute("UPDATE policy SET generation=3, image='base-v3'")
+        self.assertEqual(claim(self.controller, "job", Rotation.receipt), "blocked")
+        # Even if v2 is later approved again, the old admission cannot be relabeled.
+        with self.observer as db:
+            db.execute("UPDATE policy SET generation=4, image='base-v2'")
+        renewed = (4, *Rotation.receipt[1:])
+        self.assertEqual(claim(self.controller, "job", Rotation.receipt), "blocked")
+        self.assertEqual(claim(self.controller, "job", renewed), "blocked")
+        self.assertEqual(self.controller.execute("SELECT count(*) FROM claims").fetchone(), (0,))
+        self.assertEqual(admit(self.controller, "fresh", renewed), "admitted")
+        self.assertEqual(claim(self.observer, "fresh", renewed), "claimed")
+
+    def test_late_creation_before_claim(self):
+        self.assertEqual(admit(self.controller, "job", Rotation.receipt), "admitted")
+        with self.observer as db:
+            db.execute("INSERT INTO pending VALUES ('unresolved')")
+        self.assertEqual(claim(self.controller, "job", Rotation.receipt), "blocked")
+
+    def test_replaced_machine_before_claim(self):
+        self.assertEqual(admit(self.controller, "job", Rotation.receipt), "admitted")
+        with self.observer as db:
+            db.execute("UPDATE inventory SET state='terminated' WHERE machine='replacement'")
+            db.execute("INSERT INTO allocated VALUES ('other','base-v2')")
+            db.execute("INSERT INTO inventory VALUES ('other','base-v2','ready')")
+        self.assertEqual(claim(self.controller, "job", Rotation.receipt), "blocked")
+        self.assertEqual(claim(self.controller, "job", (2, "other", "base-v2", "approved")), "blocked")
+
+    def test_lost_claim_reply(self):
+        self.assertEqual(claim(self.controller, "job", Rotation.receipt), "blocked")
+        self.assertEqual(admit(self.controller, "job", Rotation.receipt), "admitted")
+        self.assertEqual(claim(self.observer, "job", Rotation.receipt), "claimed")
+        # No evidence that the command ran. Another worker cannot take this claim.
+        self.assertEqual(claim(self.controller, "job", Rotation.receipt), "reconcile")
+        self.assertEqual(self.controller.execute("SELECT * FROM claims").fetchall(), [("job",)])
 
     def test_missing_create_reply(self):
         with self.observer as db:
