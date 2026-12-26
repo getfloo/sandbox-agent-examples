@@ -89,7 +89,11 @@ Use Python 3.12 and OpenSSL 3 or later on macOS or Linux.
 python3 benchmarks/job-boundaries/results.py
 ```
 
-Expect seven tests. A missing or corrupt final file leaves the prior manifest current. The first test has one publisher on a local filesystem. In the concurrent test, three publishers validate immutable sets of 300 files. The controller keeps its pointer in SQLite. One of two replacement callbacks commits. The superseded attempt and a replay cannot advance it. Readers verify all 300 digests in both the old and new sets.
+Expect eight tests. A missing or corrupt final file leaves the prior manifest current. The first test has one publisher on a local filesystem. In the concurrent test, three publishers validate immutable sets of 300 files. The controller keeps its pointer in SQLite. One of two replacement callbacks commits. The superseded attempt and a replay cannot advance it. Readers verify all 300 digests in both the old and new sets.
+
+The final checker runs in a separate Python process. It rechecks all 300 files, sums the squares from 0 through 299 to 8,955,050 and prints the expected generation and manifest digest. The failure control exits 7 after printing the same bytes as the passing check. Missing, failed, stale and other-attempt results leave version 7 intact. A matching exit 0 advances it to 8 once. The controller owns the result channel. The files stay immutable during validation and publication.
+
+To isolate the publication checks, run `python3 benchmarks/job-boundaries/results.py Results.test_final_validator Results.test_competing_sets`. No hosted storage or database is involved.
 
 A reader pins the prior version. After publication, the final file in that version disappears. The reader withholds the whole set, including when the file is replaced by the same-length result from the newer version. Restoring the original bytes lets both downloads finish separately. This small test buffers every result before returning any bytes.
 
@@ -127,9 +131,13 @@ Use Python 3.10 or later and a locally installed Rust toolchain with Cargo.
 python3 benchmarks/job-boundaries/cargo.py
 ```
 
-Two local threads compete for one project A key. The dispatcher grants one writer in SQLite. The other attempt cannot release the key. A failed build leaves it blocked for inspection. A tiny crate builds offline. Five native builds print 42, 42, 42, 43, 42. Cargo reports fresh only on the second and fifth. The fourth enables the extra feature. A stale cache request fails for another project, feature set, target or regenerated lockfile. The test separates directories. Only a trusted controller can decide which storage each caller can access. Never share writable compiler output across trust boundaries.
+Two local threads compete for one project A key. SQLite admits one writer. A competing attempt cannot release the claim. The controller keys a private [Cargo build directory](https://doc.rust-lang.org/cargo/reference/build-cache.html) by project, lockfile digest, compiler identity, target, profile, features and ordered [compiler flags](https://doc.rust-lang.org/cargo/reference/environment-variables.html). A changed lock, another project, another target, a simulated older compiler identity, different features and new flags all reject the original key.
 
-Check the Python SDK locally with uv. The read-only volume handle rejects a removal with network connections disabled. This checks client behavior only.
+Six frozen native builds print 42, 42, 42, 43, 42, 42. Cargo reports fresh on the second and fifth. The fourth changes features. The sixth uses `-Copt-level=1`. The controller saves a separate digest of the target paths, modes and bytes after each successful build. Changing project B’s file leaves A intact. A same-length change in A’s dependency file blocks reuse before Cargo runs. Keep a failed writer’s claim until inspection.
+
+This trusted local example stores the digests in memory for one invocation and uses separate writable directories. In a service, keep trusted records outside the build and enforce project access before mounting anything. A digest cannot isolate writers. The [Floo volume guide](https://getfloo.com/docs/guides/sandbox-files#can-two-rust-builds-reuse-a-cache-safely) covers commit timing.
+
+Check Python SDK 0.7.0 locally with uv. The read-only volume handle rejects both batch upload and removal with networking disabled. Hosted mount permissions are outside this check.
 
 ```bash
 uv run --no-project --python 3.12 --with floo-sandbox==0.7.0 python -I benchmarks/job-boundaries/cargo.py --check-sdk
