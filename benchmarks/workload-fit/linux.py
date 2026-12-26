@@ -1,4 +1,5 @@
 """Local disposable Linux tests. All binaries, inputs and dumps are synthetic."""
+from dataclasses import dataclass
 from decimal import Decimal
 from hashlib import sha256
 import os
@@ -48,19 +49,41 @@ int main(int argc, char **argv) {
     }
     if (wait4(pid, &status, 0, &usage) != pid) return 2;
     clock_gettime(CLOCK_MONOTONIC, &end);
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 42) return 3;
-    printf("%.6f %.6f %.6f %ld\n",
+    if (!WIFEXITED(status)) return 3;
+    printf("%.6f %.6f %.6f %ld %d\n",
         (end.tv_sec-start.tv_sec) + (end.tv_nsec-start.tv_nsec)*1e-9,
-        seconds(usage.ru_utime), seconds(usage.ru_stime), usage.ru_maxrss);
+        seconds(usage.ru_utime), seconds(usage.ru_stime), usage.ru_maxrss, WEXITSTATUS(status));
     return 0;
 }
 """
 
 
+@dataclass(frozen=True)
+class Sample:
+    attempt: str
+    wall: float
+    cpu: float
+    peak: int
+    status: int
+
+
+def sample(meter, binary, mode, attempt):
+    wall, user, system, peak, status = run(meter, binary, mode, cwd=binary.parent).split()
+    print(attempt, f"wall={wall}s user={user}s system={system}s peak={peak} KiB exit={status}",
+          flush=True)
+    return Sample(attempt, float(wall), float(user) + float(system), int(peak), int(status))
+
+
+def accepted(record, winner, expected=42):
+    if record.attempt != winner:
+        raise ValueError("wrong attempt")
+    if record.status != expected:
+        raise ValueError("unexpected exit")
+    return record.wall, record.peak
+
+
 def measured(meter, binary, mode):
-    wall, user, system, peak = run(meter, binary, mode, cwd=binary.parent).split()
-    print(mode, f"wall={wall}s user={user}s system={system}s peak={peak} KiB", flush=True)
-    return float(wall), int(peak)
+    return accepted(sample(meter, binary, mode, mode), mode)
 
 
 def eligible(score, prior, peak, budget):
@@ -328,6 +351,37 @@ int main(int argc, char **argv) {
         self.assertTrue(eligible(91, 90, low, budget))
         self.assertFalse(eligible(92, 91, high, budget))
         self.assertFalse(eligible(91, 91, low, budget))
+
+    def test_attempt(self):
+        # A controlled failure, never an OOM. Each process touches a bounded allocation.
+        binary = build(self.root, """
+#include <stdlib.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+    int fail = argv[1][0] == 'F';
+    size_t bytes = (fail ? 48 : 4) * 1024 * 1024;
+    volatile char *buf = malloc(bytes);
+    if (!buf) return 1;
+    for (size_t i=0; i<bytes; i+=4096) buf[i]=1;
+    sleep(3);
+    return fail ? 7 : 0;
+}
+""", "retry")
+        meter = build(self.root, METER, "meter")
+        failed = sample(meter, binary, "F", "job-1/try-1")
+        passed = sample(meter, binary, "P", "job-1/try-2")
+        self.assertEqual((failed.status, passed.status), (7, 0))
+        self.assertGreaterEqual(min(failed.wall, passed.wall), 3)
+        self.assertGreater(failed.peak, passed.peak)
+        self.assertGreater(min(failed.cpu, passed.cpu), 0)
+        self.assertEqual(accepted(passed, "job-1/try-2", 0), (passed.wall, passed.peak))
+        with self.assertRaisesRegex(ValueError, "wrong attempt"):
+            accepted(failed, "job-1/try-2", 0)
+        with self.assertRaisesRegex(ValueError, "unexpected exit"):
+            accepted(failed, "job-1/try-1", 0)
+        with self.assertRaisesRegex(ValueError, "wrong attempt"):
+            accepted(passed, "job-2/try-2", 0)
+        print("retry matched, failed and unrelated samples rejected")
 
     def test_billing_model(self):
         steady = [Decimal("0.25")] * 120
