@@ -75,3 +75,32 @@ List prices checked December 25, 2026. Compare execution only, with an existing 
 - Set `--other` to the month's remaining Floo credits consumed by retries, initialization, transfers, file operations, app or database usage and other charges. The per-pass column divides the full modeled subscription by accepted sessions. Allocate unrelated work separately on shared accounts. `--inference` adds monthly external model spend in USD. Omitting it leaves the combined total unknown.
 
 Agent prompt: Run the trace. Check that every revision passed. Hold 720 CPU-seconds constant, explain the difference between the three VM totals, then move the edit to second 240 and identify which comparisons change.
+
+## Who hosts the loop between test runs?
+
+Choose a [Floo Lite worker and a child Agent Computer](https://getfloo.com/docs/guides/sandbox-workers) when the agent needs to keep its own state while tests run in a separate VM. The worker makes remote model calls. The child keeps the files between tests. A detached VM loses its processes, and ending the worker ends the child.
+
+From this directory, run the [resident controller replay](resident.py) with Python 3.10+.
+
+```bash
+python3 resident.py
+python3 resident.py --worker-seconds 70
+python3 -m unittest -q test_hour test_resident
+```
+
+Expect 17 tests. The replay writes twelve real revisions in a temporary directory. Fresh Python processes check three threshold cases on each selected revision. The four schedules finish with the same source digest and the same passing revision 12. Only the last schedule tests every revision. One schedule discards the last result, rechecks the files and repeats the read-only test once. A changed input stops that retry. Avoid repeating commands with side effects after an ambiguous response.
+
+The clock and provider charges below are modeled at December 26, 2026 list rates. Assume one hour of hosted control, one edit every five minutes, inference elsewhere and no external controller to wake a paused process. Give every test 30 seconds at two full vCPUs. Allow five warm seconds after each attempt, including the lost result. In each five-minute cycle, edit at second 120 and start any scheduled test at second 150. A retry starts at second 225, after the first warm window. Assume no startup or transition overhead.
+
+| Revisions tested | Attempts | Floo Lite + child credits | Upstash Small Keep Alive USD | E2B running USD |
+|---|---:|---:|---:|---:|
+| 12 only | 1 | 0.00901458 | 0.0111 | 0.1656 |
+| 6 and 12 | 2 | 0.01037917 | 0.0111 | 0.1656 |
+| 6 and 12, last result lost | 3 | 0.01174375 | 0.0111 | 0.1656 |
+| Every revision | 12 | 0.02402500 | 0.0111 | 0.1656 |
+
+- [Floo rates](https://getfloo.com/pricing) value extra subscription credits at $1 each. Lite holds 512 MiB for the hour and uses one CPU for 12 seconds, for 0.007650 credits. Each 4 GiB child attempt adds `(30 × 0.15 + 5 × 0.0825) / 3600` credits at the [busy and warm rates](https://getfloo.com/docs/guides/sandbox-sizes#pricing). Try `--warm 0` through `--warm 30`. With two tests, increasing worker CPU from 69 to 70 seconds crosses the fixed container price. Pro costs $25 with 25 credits included. Budget three simultaneous vCPUs. Starter cannot fit this pair.
+- [Upstash Small Keep Alive](https://upstash.com/pricing/box) runs the loop and tests together in one [container](https://upstash.com/docs/box/overall/security) with 2 vCPUs and 4 GB. It [requires a paid plan](https://upstash.com/docs/box/overall/keep-alive) and bills the time it exists, including storage. The standard active-CPU option above can freeze on idle.
+- [E2B](https://e2b.dev/pricing) keeps the loop and tests in a single running 2-vCPU, 4-GiB sandbox for `3600 × ($0.000028 + $0.000018)`. Allow for the session limit and setup. With an external caller, [pause and resume](https://docs.e2b.dev/sandbox/persistence) can preserve memory and change the comparison.
+
+The two shared environments assume trusted tests and enough room for both programs within their stated memory units. They provide no separate child boundary in this configuration. Count setup, transfers, file operations, separately billed storage, plan minimums, allowances and model calls before predicting a bill. No hosted execution, latency, isolation or billing measurement is part of the replay.

@@ -34,6 +34,23 @@ def timeline(edit=120, warm=5):
                    sprite_awake=PERIOD - START + min(30, START - edit))
 
 
+def write_revision(source, revision):
+    cutoff = 5000 + revision
+    previous = (f"def shipping(cents):\n    return 0 if cents >= {cutoff} else 599\n").encode()
+    source.write_bytes(previous)
+    return previous
+
+
+def verify(root, check, source, previous, revision):
+    cutoff = 5000 + revision
+    proc = subprocess.run([sys.executable, "-B", "check.py", str(cutoff)],
+                          cwd=root, text=True, capture_output=True, timeout=10, check=True)
+    if (proc.stdout != f"{cutoff} 3 passed\n" or proc.stderr or
+            check.read_text() != CHECK or source.read_bytes() != previous):
+        raise ValueError("wrong revision or output")
+    return proc.stdout.strip()
+
+
 def run(trace):
     """Use the same files across fresh interpreters. An unexpected result aborts the report."""
     previous = b""
@@ -45,15 +62,9 @@ def run(trace):
         for row in trace:
             if previous and source.read_bytes() != previous:
                 raise ValueError("previous edit missing")
-            cutoff = 5000 + row["revision"]
-            previous = (f"def shipping(cents):\n    return 0 if cents >= {cutoff} else 599\n").encode()
-            source.write_bytes(previous)
-            proc = subprocess.run([sys.executable, "-B", "check.py", str(cutoff)],
-                                  cwd=root, text=True, capture_output=True, timeout=10, check=True)
-            if (proc.stdout != f"{cutoff} 3 passed\n" or proc.stderr or
-                    check.read_text() != CHECK or source.read_bytes() != previous):
-                raise ValueError("wrong revision or output")
-            row.update(sha256=sha256(previous).hexdigest(), result=proc.stdout.strip())
+            previous = write_revision(source, row["revision"])
+            result = verify(root, check, source, previous, row["revision"])
+            row.update(sha256=sha256(previous).hexdigest(), result=result)
 
 
 def calculate(trace, *, sprite_gib=D("4"), worker_seconds=12, sessions=1,
