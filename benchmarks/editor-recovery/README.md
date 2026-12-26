@@ -2,7 +2,7 @@
 
 A saved C file declares `saved_total`. The editor changes the function to `draft_total` in memory. Ask a real clangd process which symbol it sees, then change one thing at a time.
 
-Run these commands from the repository root with Python 3.10 or later and clangd on PATH. Tested on macOS with Apple clangd 21. The example uses temporary files, local child processes and a read-only listener on an ephemeral loopback port. No credentials or hosted resources are needed.
+Run these commands from the repository root with Python 3.10 or later, cc and clangd on PATH on arm64 or x86-64 Linux or macOS. Tested on macOS with Apple clangd 21. The example uses temporary files, local child processes and a read-only listener on an ephemeral loopback port. No credentials or hosted resources are needed.
 
 ```bash
 clangd --version
@@ -11,7 +11,7 @@ python3 benchmarks/editor-recovery/workers.py
 python3 -m unittest discover -s benchmarks/editor-recovery -v
 ```
 
-Expect seven passing tests and these two results.
+Expect eight passing tests, including the delayed build check, and these two results.
 
 ```text
 PASS reconnect=draft_total restart=saved_total resend=draft_total saved_restart=draft_total
