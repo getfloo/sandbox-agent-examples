@@ -154,7 +154,7 @@ Agent prompt: Explain why an edit ID survives a retry while the request attempt 
 python3 benchmarks/job-boundaries/android_result.py
 ```
 
-Expect four [synthetic checks](android_result.py). A trusted runner records the run ID, emulator serial, acceleration check, boot state, install result, command exit, one JUnit test and a run-specific completion marker. An unavailable device or failed install cannot count as an assertion failure. Stale captures, missing results, wrong tests and skips cannot pass. The example assumes one known test and one runner-defined marker. It never starts Android or tests acceleration.
+Expect five [synthetic checks](android_result.py). A trusted runner records the run ID, emulator serial, acceleration check, boot state, install result, command exit, one JUnit test and a run-specific completion marker. An unavailable device or failed install cannot count as an assertion failure. Stale captures, missing results, wrong tests and skips cannot pass. The runner assigns a fresh launch ID on restart, checks it before and after the test and adds that ID to the result envelope and log marker. These fields are synthetic. Reusing the same serial and run ID with an earlier boot's XML or log fails the check. The fresh pair passes. It never starts Android or tests acceleration.
 
 Agent prompt: Which evidence distinguishes an installation failure from an assertion failure? Identify a stale log that must never be used to pass a test.
 
