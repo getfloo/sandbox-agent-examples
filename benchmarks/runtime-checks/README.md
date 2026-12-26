@@ -24,6 +24,8 @@ uv run --no-project --python 3.12 benchmarks/runtime-checks/browser_image.py
 
 The script checks both platform recipes from floo-sandbox 0.7.0 against the pinned [1.58.0 digests](https://mcr.microsoft.com/v2/playwright/python/manifests/v1.58.0-noble). It builds for the local engine architecture once, then runs the same image ID in two disposable containers with read-only roots. Expect both London checks above and one local image ID. Add `--recipes-only` to skip Docker and browser execution. Neither mode measures a hosted build, cache hit or startup time.
 
+The SDK sends requests to a local fake. Prebuilding the recipe starts zero jobs and returns no filesystem snapshot ID. Two jobs use the prepared recipe. Changing a build step and evicting the original recipe each trigger one extra image check in this script. Each create sequence returns one job. The fake chooses which recipes are ready. Hosted build time, layer reuse and retention remain unmeasured.
+
 ## Install only approved wheels
 
 Use Python 3.12 with pip and system timezone data on Linux or macOS. The first script checks one wheel. The second checks an app and its dependency in fresh targets. Never generate your approval hash from an untrusted download.
