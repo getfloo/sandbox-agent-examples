@@ -1,6 +1,8 @@
 import unittest
 
-from compare import cases, paired, summarize
+from fractions import Fraction
+
+from compare import by_customer, hour, cases, paired, summarize
 
 
 class Deadline(unittest.TestCase):
@@ -42,3 +44,50 @@ class Deadline(unittest.TestCase):
         for rows in (self.mixed[::-1], self.mixed[:-1] + [dict(self.mixed[-1], submit=1)]):
             with self.assertRaises(ValueError):
                 paired(self.alone, rows, self.expected, 50)
+
+
+class Customers(unittest.TestCase):
+    def setUp(self):
+        self.alone, self.mixed, self.expected = cases()
+        self.owners = {i: "A" if i < 20 else "B" for i in self.expected}
+
+    def report(self):
+        return by_customer(self.alone, self.mixed, self.expected, self.owners, 50)
+
+    def test_all_misses_in_one_customer(self):
+        reports = self.report()
+        before, after = reports["B"]
+        self.assertEqual((before["on_time"], after["on_time"], after["total"]), (4, 0, 4))
+        self.assertEqual((after["correct"], after["submit_through_check"]), (1, 90))
+        self.assertEqual(reports["A"][1]["on_time"], 20)
+
+    def test_same_pool_metrics_can_hide_different_victims(self):
+        original = summarize(self.mixed, self.expected)
+        for a, b in zip(range(4), range(20, 24)):
+            left, right = self.mixed[a], self.mixed[b]
+            moved = self.expected[a] if right["result"] == self.expected[b] else right["result"]
+            self.mixed[a] = dict(right, case=a, result=moved)
+            self.mixed[b] = dict(left, case=b, result=self.expected[b])
+        self.assertEqual(summarize(self.mixed, self.expected), original)
+        self.assertEqual(self.report()["B"][1]["on_time"], 4)
+
+    def test_no_correct_output(self):
+        self.mixed[20]["result"] = "wrong"
+        self.assertIsNone(self.report()["B"][1]["submit_through_check"])
+
+    def test_missing_and_extra_owners(self):
+        for key, value in [(24, "A"), (23, "")]:
+            with self.assertRaises(ValueError):
+                by_customer(self.alone, self.mixed, self.expected,
+                            {**self.owners, key: value}, 50)
+        del self.owners[23]
+        with self.assertRaises(ValueError):
+            self.report()
+
+    def test_hour(self):
+        self.assertEqual(hour(5), tuple(map(Fraction, ["0.0020625", "0.00825", "0.0103125"])))
+        self.assertEqual(hour(290), tuple(map(Fraction, ["0.019875", "0.00825", "0.028125"])))
+        self.assertEqual(hour(0)[0], Fraction("0.00175"))
+        for seconds in (-1, 291, True):
+            with self.assertRaises(ValueError):
+                hour(seconds)

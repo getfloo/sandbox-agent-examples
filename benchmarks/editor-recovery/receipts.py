@@ -26,6 +26,26 @@ class Receipt:
     binary_sha256: str
 
 
+def header_target(content, *, relocatable=False):
+    """Check target fields only for the formats emitted by this example."""
+    if len(content) >= 64 and content.startswith(b"\x7fELF\x02\x01"):
+        kind = int.from_bytes(content[16:18], "little")
+        if kind not in ((1,) if relocatable else (2, 3)):
+            raise ValueError("unexpected ELF type")
+        machine = int.from_bytes(content[18:20], "little")
+        target = {62: "x86_64", 183: "arm64"}.get(machine)
+    elif len(content) >= 32 and content.startswith(b"\xcf\xfa\xed\xfe") and not relocatable:
+        if int.from_bytes(content[12:16], "little") != 2:
+            raise ValueError("unexpected Mach-O type")
+        cpu = int.from_bytes(content[4:8], "little")
+        target = {0x01000007: "x86_64", 0x0100000C: "arm64"}.get(cpu)
+    else:
+        raise ValueError("unsupported header")
+    if target is None:
+        raise ValueError("unsupported machine")
+    return target
+
+
 def verify(request, receipt, content):
     if receipt.request != request:
         raise ValueError("different request")
@@ -34,6 +54,8 @@ def verify(request, receipt, content):
         raise ValueError("target mismatch")
     if sha256(content).hexdigest() != receipt.binary_sha256:
         raise ValueError("different bytes")
+    if header_target(content) != request.target:
+        raise ValueError("binary target mismatch")
     return content  # consume this buffer, not a later read of the same filename
 
 
@@ -84,9 +106,18 @@ def replay(requested):
         rejected(replace(second, job="other"), latest, current, "different request")
         rejected(second, replace(latest, compiler_target="unknown"), current, "target mismatch")
         rejected(second, replace(latest, executable_target="unknown"), current, "target mismatch")
+        # A digest can accurately identify a file built for the wrong target.
+        other = "arm64" if second.target == "x86_64" else "x86_64"
+        mislabeled = replace(second, target=other)
+        claims = replace(latest, request=mislabeled, machine=other,
+                         compiler_target=other, executable_target=other)
+        rejected(mislabeled, claims, current, "binary target mismatch")
+        short = current[:16]
+        rejected(second, replace(latest, binary_sha256=sha256(short).hexdigest()),
+                 short, "unsupported header")
         for request, receipt in ((first, prior), (second, latest)):
             verify(request, receipt, (root / receipt.binary_sha256).read_bytes())
-        print("2 passing builds, 1 reused filename, 6 rejected mismatches, 2 verified copies")
+        print("2 passing builds, 1 reused filename, 8 rejected mismatches, 2 verified copies")
 
 
 if __name__ == "__main__":
