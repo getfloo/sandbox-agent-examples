@@ -1,13 +1,15 @@
 """Run with local Python. No Capy data, account, VM, or container needed."""
 import os
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from datetime import datetime
 from unittest.mock import patch
 
 import floo_sandbox as floo
 from floo_sandbox import carrier
 
-from mock_dock import BOOT, FAIL, IMAGE, MISSING, PROXY, REQUIRED, TOKEN_PATH, MockDock
+from mock_dock import BOOT, FAIL, IMAGE, MISSING, PROXY, REQUIRED, TOKEN_PATH, MockDock, selected
 
 
 def wake(n):
@@ -24,12 +26,20 @@ class Contract(unittest.TestCase):
                                        CAPY_DOCK_OPERATION=op, **values))
 
     def setUp(self):
-        self.dock = MockDock()
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "journal.db"
+        self.dock = MockDock(self.path)
+        self.addCleanup(lambda: self.dock.db.close())
         self.assertEqual(self.call("status"), MISSING)
         code, row = self.call("spawn", **wake(1), CAPY_GIT_PROXY_HOST="old.invalid",
                               UNRELATED="never forward")
         self.assertEqual((code, row["created"]), (0, True))
         self.m = self.dock.inventory[1]
+
+    def reopen(self, tenant="org-a"):
+        self.dock.db.close()
+        self.dock = MockDock(self.path, self.dock.inventory, tenant)
 
     def stop(self):
         self.m.active = False  # agent exited, VM still attached
@@ -120,10 +130,106 @@ class Contract(unittest.TestCase):
         for op in ("spawn", "status", "list"):
             self.assertEqual(self.call(op, **wake(2)), FAIL)
         self.dock.isolated = True
-        self.dock.journal.clear()
+        with self.dock.db:
+            self.dock.db.execute("DELETE FROM jobs")
         for op in ("spawn", "status", "list", "delete"):
             self.assertEqual(self.call(op, **wake(2)), FAIL)
         self.assertEqual(self.dock.serial, 1)
+
+    def test_restart(self):
+        self.m.files["/workspace/check"] = b"approved"
+        self.m.files[TOKEN_PATH] = b"old"
+        self.stop()
+        self.reopen()
+        self.assertEqual(self.call("spawn", **wake(1)), FAIL)
+        args = wake(2)
+        args.update(CAPY_DOCK_CPUS="4", CAPY_DOCK_MEMORY_MB="16384")
+        code, row = self.call("spawn", **args)
+        self.assertEqual((code, row["created"]), (0, False))
+        self.assertEqual(self.m.files, {"/workspace/check": b"approved"})
+        self.assertEqual(self.m.size, (2, 4096))
+        self.assertEqual(self.dock.serial, 1)
+        self.assertEqual(self.m.launches[-1][1], {k: args[k] for k in REQUIRED})
+        saved = self.path.read_bytes()
+        for value in (*[args[k] for k in REQUIRED], "fake-1", "old.invalid"):
+            self.assertNotIn(value.encode(), saved)
+
+    def test_restart_after_uncertain_create_or_wake(self):
+        self.dock.acknowledged = False
+        self.assertEqual(self.call("spawn", dock="other", **wake(2)), FAIL)
+        self.stop()
+        self.dock.ready = False
+        self.assertEqual(self.call("spawn", **wake(3)), FAIL)
+        self.reopen()
+        self.assertEqual(self.call("spawn", dock="other", **wake(4)), FAIL)
+        self.assertEqual(self.call("spawn", **wake(5)), FAIL)
+        self.assertEqual(len(self.m.launches), 2)
+        self.assertEqual(self.dock.serial, 2)
+
+    def test_idle_after_lost_launch(self):
+        self.stop()
+        self.dock.ready = False
+        self.assertEqual(self.call("spawn", **wake(2)), FAIL)
+        self.m.state = "idle"
+        self.reopen()
+        self.assertFalse(self.call("status")[1]["running"])
+        self.assertEqual(self.call("spawn", **wake(3)), FAIL)
+        self.assertEqual(self.call("delete"), FAIL)
+        self.assertEqual(len(self.m.launches), 2)
+
+    def test_tenant_bound_identity(self):
+        self.m.files["/workspace/check"] = b"first"
+        self.stop()
+        self.reopen("org-b")
+        self.assertEqual(self.call("status"), MISSING)
+        self.assertEqual(self.call("list")[1]["sandboxes"], [])
+        self.assertEqual(self.call("spawn", **wake(2))[0], 0)
+        self.assertEqual(self.dock.inventory[2].files, {})
+        with self.dock.db:
+            self.dock.db.execute("UPDATE jobs SET machine=70 WHERE tenant='org-a'")
+            self.dock.db.execute("UPDATE jobs SET machine=1 WHERE tenant='org-b'")
+        for op in ("spawn", "status", "delete", "list"):
+            self.assertEqual(self.call(op, **wake(3)), FAIL)
+        self.assertEqual(self.m.files, {"/workspace/check": b"first"})
+
+    def test_fail_closed_on_changed_host(self):
+        self.stop()
+        for attr, bad in (("image", "different"), ("root", False),
+                          ("size", (4, 4096)), ("state", "paused")):
+            old = getattr(self.m, attr)
+            setattr(self.m, attr, bad)
+            self.reopen()
+            self.assertEqual(self.call("spawn", **wake(2)), FAIL)
+            setattr(self.m, attr, old)
+        self.assertEqual(len(self.m.launches), 1)
+
+    def test_before_allocation(self):
+        for key, bad in (("CAPY_DOCK_IMAGE", "other"), ("CAPY_DOCK_DESKTOP", "1"),
+                         ("CAPY_DOCK_CPUS", "0"), ("CAPY_DOCK_MEMORY_MB", "4GB")):
+            self.assertEqual(self.call("spawn", thread="b", **{**wake(2), key: bad}), FAIL)
+        self.dock.root_available = False
+        self.assertEqual(self.call("spawn", thread="b", **wake(2)), FAIL)
+        self.assertEqual(self.dock.serial, 1)
+
+    def test_capy_presets(self):
+        for cpu, gib, expected in ((1, 4, 2), (2, 8, 4), (4, 16, 8),
+                                   (8, 32, None), (16, 64, None), (16, 128, None)):
+            mib = gib * 1024
+            fit = (expected, mib) if expected else None
+            for pair in (False, True):
+                self.assertEqual(selected(cpu, mib, pair=pair), fit)
+            event = wake(2)
+            event.update(CAPY_DOCK_CPUS=str(cpu), CAPY_DOCK_MEMORY_MB=str(mib))
+            self.assertEqual(self.call("spawn", thread="b", **event), FAIL)
+        self.assertEqual(self.dock.serial, 1)
+
+    def test_exact_nominal_controls(self):
+        for i, size in enumerate(((1, 512), (1, 2048), (2, 2048), (2, 4096),
+                                  (4, 4096), (4, 8192), (8, 16384))):
+            event = wake(i + 2)
+            event.update(CAPY_DOCK_CPUS=str(size[0]), CAPY_DOCK_MEMORY_MB=str(size[1]))
+            self.assertEqual(self.call("spawn", thread=str(i), **event)[0], 0)
+            self.assertEqual(self.dock.inventory[i + 2].size, size)
 
     def test_snapshots(self):
         for op in ("commit", "image_list", "image_delete"):
