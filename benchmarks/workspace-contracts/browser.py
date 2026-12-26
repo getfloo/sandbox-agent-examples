@@ -3,12 +3,14 @@ from pathlib import Path
 from queue import Queue
 from subprocess import PIPE, Popen
 from threading import Thread
+from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright, expect
 
 
-def run():
+def run(mode=None, directory=None):
     source = Path(__file__).with_name("watch.mjs")
-    with Popen(["node", str(source)], stdin=PIPE, stdout=PIPE, text=True) as server:
+    args = ["node", str(source)] + ([mode] if mode else [])
+    with Popen(args, cwd=directory, stdin=PIPE, stdout=PIPE, text=True) as server:
         lines = Queue()
 
         def reader():
@@ -31,7 +33,12 @@ def run():
                     if lines.get(timeout=8) != "subscribed":
                         raise RuntimeError("missing subscription")
                     result = page.locator("output")
-                    expect(result).to_have_text("before")
+                    if mode == "resume":
+                        if lines.get(timeout=8) != "rescan saved":
+                            raise RuntimeError("missing restart rescan")
+                        expect(result).to_have_text("saved")
+                    else:
+                        expect(result).to_have_text("before")
                     page.evaluate("window.testMarker = 42")
 
                     def send(command, *expected):
@@ -42,6 +49,27 @@ def run():
                             raise RuntimeError((command, reply, expected))
                         return reply
 
+                    if mode == "create":
+                        server.stdin.write("1 message.txt saved exit\n")
+                        server.stdin.flush()
+                        if server.wait(timeout=8) != 23 or not lines.empty():
+                            raise RuntimeError("expected exit before reply")
+                        expect(result).to_have_text("before")
+                        return
+                    if mode == "resume":
+                        send("check", "1 1 saved")
+                        send("1 message.txt saved", "duplicate")
+                        send("1 message.txt changed", "conflict")
+                        event = send("2 message.txt newer", "rename newer", "change newer")
+                        expect(result).to_have_text("newer")
+                        send("1 message.txt saved", "duplicate")
+                        send("check", "2 2 newer")
+                        if page.evaluate("window.updates") != ["saved", "newer"]:
+                            raise RuntimeError("repeated or missing update after server exit")
+                        if page.evaluate("window.testMarker") != 42:
+                            raise RuntimeError("replacement page reloaded")
+                        print("server replaced | rescan saved |", event, "| 2 saved edits, no replay write")
+                        return
                     send("1 ../message.txt outside", "denied")
                     send("check", "0 0 before")
                     first = send("1 message.txt first", "rename first", "change first")
@@ -65,7 +93,7 @@ def run():
         finally:
             server.stdin.close()
             try:
-                if server.wait(timeout=5):
+                if server.wait(timeout=5) != (23 if mode == "create" else 0):
                     raise RuntimeError("server failed")
             finally:
                 if server.poll() is None:
@@ -74,3 +102,6 @@ def run():
 
 if __name__ == "__main__":
     run()
+    with TemporaryDirectory() as root:
+        run("create", root)
+        run("resume", root)

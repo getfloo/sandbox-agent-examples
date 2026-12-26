@@ -1,16 +1,22 @@
 // Two real directory events and an explicit rescan across a watcher restart.
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
-import { readFileSync, watch } from 'node:fs';
-import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { readFileSync, renameSync, watch, writeFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const dir = await mkdtemp(join(tmpdir(), 'watch-'));
+// The Python controller owns one synthetic directory, with one writer at a time.
+const resume = process.argv[2] === 'resume';
+const external = resume || process.argv[2] === 'create';
+const dir = external ? process.cwd() : await mkdtemp(join(tmpdir(), 'watch-'));
 const active = join(dir, 'message.txt');
 const pending = join(dir, 'next.tmp');
-await writeFile(active, 'before');
+// Keep the content and edit receipts in one record for this bounded example.
+if (!resume) writeFileSync(active, '[]', {flag: 'wx'});
+const read = () => JSON.parse(readFileSync(active, 'utf8'));
+const current = () => read().at(-1)?.[1] ?? 'before';
 const page = `<output>before</output><script>
 window.updates = [];
 const feed = new EventSource('/events');
@@ -34,15 +40,16 @@ const server = createServer((req, res) => {
   res.writeHead(200, {'Content-Type': 'text/event-stream'});
   res.write(': ready\n\n');
   console.log('subscribed');
+  if (resume) publish('rescan');
 });
 let published = 'before';
-let writes = 0;
+let writes = read().length;
 let updates = 0;
-const edits = new Map();
+const edits = new Map(read());
 
 function publish(cause) {
   // Read the tiny fixture before processing a second callback or stopping.
-  const value = readFileSync(active, 'utf8');
+  const value = current();
   if (published === value) return;
   published = value;
   stream.write('data: ' + value + '\n\n');
@@ -56,14 +63,16 @@ function subscribe() {
 }
 let watcher = subscribe();
 
-async function edit(id, name, value) {
+function edit(id, name, value, action) {
   // Untrusted names never become paths. The controller owns this directory.
   if (name !== 'message.txt') return console.log('denied');
   if (edits.has(id)) {
     return console.log(edits.get(id) === value ? 'duplicate' : 'conflict');
   }
-  await writeFile(pending, value);
-  await rename(pending, active);
+  writeFileSync(pending, JSON.stringify([...edits, [id, value]]));
+  renameSync(pending, active);
+  // Simulate process exit after replacement, before the callback or acknowledgement.
+  if (external && action === 'exit') process.exit(23);
   edits.set(id, value);
   writes++;
   if (!watcher) console.log('saved while stopped');
@@ -83,14 +92,14 @@ try {
       watcher = subscribe();
       publish('rescan');
     } else if (line === 'check') {
-      console.log(writes, updates, await readFile(active, 'utf8'));
+      console.log(writes, updates, current());
     } else {
-      await edit(...line.split(' '));
+      edit(...line.split(' '));
     }
   }
 } finally {
   watcher?.close();
   server.close();
   server.closeAllConnections();
-  await rm(dir, { recursive: true, force: true });
+  if (!external) await rm(dir, { recursive: true, force: true });
 }

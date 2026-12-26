@@ -65,3 +65,49 @@ test "$(recover "$path")" = already-current
 test "$(cat "$root/checkouts")" = updated
 test "$(git -C "$module" rev-parse HEAD)" = "$expected"
 echo 'restored exact gitlink two, skipped tip three, one checkout after retry'
+
+# A clean parent at the right commit can still have an empty nested checkout.
+cd "$root"
+git init -q rates
+echo pinned >rates/value
+git -C rates add value
+git -C rates commit -qm pinned
+leaf=$(git -C rates rev-parse HEAD)
+git -C library submodule add -q "$root/rates" deps/rates
+git -C library commit -qm nested
+parent=$(git -C library rev-parse HEAD)
+echo newer >rates/value
+git -C rates commit -qam newer
+git -C project update-index --cacheinfo "160000,$parent,$path"
+git -C project commit -qm 'review nested dependency'
+git clone -q --no-local project nested-ci
+cd nested-ci
+git submodule update --init -q --checkout -- "$path"
+nested="$path/deps/rates"
+test ! -e "$nested/.git"
+test -z "$(git -C "$path" status --porcelain)"
+
+# Only these generated local sources and paths are approved. Never use --remote.
+restore_leaf() {
+  test "$(git rev-parse "HEAD:$path")" = "$parent" || exit 1
+  test "$(git -C "$path" rev-parse HEAD)" = "$parent" || exit 1
+  test "$(git -C "$path" rev-parse HEAD:deps/rates)" = "$leaf" || exit 1
+  test "$(git -C "$path" config -f .gitmodules --get submodule.deps/rates.url)" = "$root/rates" || exit 1
+  if test -e "$nested/.git"; then
+    if test -n "$(git -C "$nested" status --porcelain)"; then echo dirty; return; fi
+    if test "$(git -C "$nested" rev-parse HEAD)" = "$leaf"; then echo current; return; fi
+  fi
+  git -C "$path" submodule update --init -q --checkout -- deps/rates || exit 1
+  test "$(git -C "$nested" rev-parse HEAD)" = "$leaf" || exit 1
+  test -z "$(git -C "$nested" status --porcelain)" || exit 1
+  echo nested >> "$root/nested-checkouts"
+  echo restored
+}
+test "$(restore_leaf)" = restored
+test "$(cat "$nested/value")" = pinned
+test "$(restore_leaf)" = current
+echo draft > "$nested/value"
+test "$(restore_leaf)" = dirty
+test "$(cat "$nested/value")" = draft
+test "$(cat "$root/nested-checkouts")" = nested
+echo 'clean parent, missing nested checkout restored once, newer tip skipped, draft preserved'
