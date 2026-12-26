@@ -14,6 +14,20 @@ The **2,000,000,000-byte** calculation allocates no full-size fixture. A source 
 
 Agent prompt: Compare the sample size with the modeled file. Explain why a truncated download must never replace the previous accepted object, and which usage records are needed for a full price.
 
+## Can a customer resume after the link expires?
+
+Use Python 3.12 on macOS or Linux. The [download test](resume.py) starts a temporary HTTP server on loopback. It serves synthetic bytes and models access decisions. It uses no Storage service, account or signed credentials.
+
+```bash
+python3 benchmarks/export-stream/resume.py
+```
+
+Expect four tests. A client streams 2,000,017 bytes in reads of up to 64 KiB. The initial response stops at 196,608 bytes. At simulated expiry the original link returns 403. An authorized renewal for the same representation resumes with `Range` and `If-Range`. A 200 instead of 206, a shifted range, a changed validator, corrupt bytes on either side of the cut and revoked renewal all leave the previous result in place. Only the verified download replaces it.
+
+At [0.2004 credits per GiB](https://getfloo.com/pricing#pricing-schedule), direct standard Storage egress for 2,000,000,000 bytes models 0.3733 credits. Repeating the first 512 MiB models 0.4735 credits total. These are separate calculations. The test never transfers 2 GB. Confirm range support and validators on the chosen download path. Include operations, retained storage, compute, app traffic and plan charges separately.
+
+Agent prompt: Show why a replacement link alone cannot prove that a partial file is safe to append. Compare restarting with resuming the exact same revision.
+
 ## Can the caller retrieve a CSV when the transform has no outbound access?
 
 Run from the repository root with uv, Docker running Linux containers and a local `python:3.12-bookworm` image. Setup can download Python and the pinned SDK. The test never pulls a container image.

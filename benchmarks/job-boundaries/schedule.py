@@ -20,17 +20,61 @@ def responses(channel):
             raise ValueError("unexpected closing marker")
 
 
+class Queue:
+    """A single dispatcher. Ask for work only when a slot becomes free."""
+
+    def __init__(self, limit):
+        self.nightly = deque(range(500))
+        self.fixes = deque()
+        self.limit = limit
+        self.streak = 0
+
+    def take(self):
+        if self.fixes and (not self.nightly or self.limit is None or self.streak < self.limit):
+            self.streak += 1
+            return self.fixes.popleft()
+        self.streak = 0
+        return self.nightly.popleft() if self.nightly else None
+
+
 class Jobs(unittest.TestCase):
+    def test_continuous_fixes(self):
+        for cap, expected in [(None, 0), (3, 5)]:
+            queue = Queue(cap)
+            running = {"slot-1": "active-A", "slot-2": "active-B"}
+            starts = []
+            for i in range(20):
+                queue.fixes.append(f"fix-{i}")
+                # Only slot 1 finishes. Leave B in place for every admission.
+                del running["slot-1"]
+                running["slot-1"] = queue.take()
+                self.assertEqual(running["slot-2"], "active-B")
+                starts.append(running["slot-1"])
+            self.assertEqual([x for x in starts if isinstance(x, int)], list(range(expected)))
+            self.assertEqual([x for x in starts if isinstance(x, str)],
+                             [f"fix-{i}" for i in range(20 - expected)])
+            if cap:
+                self.assertEqual(starts[3::4], list(range(5)))
+            self.assertEqual(len(queue.nightly), 500 - expected)
+            print(f"limit={cap} fixes={20-expected} nightly={expected}")
+
+    def test_one_queue_empty(self):
+        queue = Queue(3)
+        self.assertEqual(queue.take(), 0)
+        queue.nightly.clear()
+        queue.fixes.extend(["a", "b", "c", "d"])
+        self.assertEqual([queue.take() for _ in range(5)], ["a", "b", "c", "d", None])
+
     def test_urgent(self):
         running = {"batch-A", "batch-B"}
-        background = deque(range(500))
-        urgent = deque(["fix"])
+        queue = Queue(3)
+        queue.fixes.append("fix")
         started = []
 
         def dispatch():
             if len(running) == 2:
                 return
-            job = (urgent or background).popleft()
+            job = queue.take()
             running.add(job)
             started.append(job)
 
@@ -40,7 +84,7 @@ class Jobs(unittest.TestCase):
         running.remove("batch-A")
         dispatch()
         self.assertEqual(running, {"batch-B", "fix"})
-        self.assertEqual(len(background), 500)
+        self.assertEqual(len(queue.nightly), 500)
         running.remove("fix")
         dispatch()
         self.assertEqual(started, ["fix", 0])
