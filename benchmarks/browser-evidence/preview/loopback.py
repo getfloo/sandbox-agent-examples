@@ -1,8 +1,9 @@
-"""Two disposable loopback ports and one synthetic browser session. No hosted calls."""
+"""Disposable loopback listeners and synthetic browser sessions. No hosted calls."""
 from contextlib import contextmanager
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
+from urllib.parse import urljoin
 
 from playwright.sync_api import sync_playwright
 
@@ -13,9 +14,17 @@ ADMIN = "synthetic admin report"
 
 
 @contextmanager
-def listen(sessions, service, attempt, build, port=0):
+def listen(sessions, service, attempt, build, port=0, *, redirects=None, hits=None):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            if hits is not None:
+                hits.append(self.path)
+            if redirects and self.path in redirects:
+                self.send_response(302)
+                self.send_header("Location", redirects[self.path])
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             # A test-only opaque handle. The server resolves the current role on every GET.
             role = sessions.get(self.headers.get("X-Fixture-Session"))
             if not role:
@@ -103,7 +112,62 @@ def replay(browser):
                 print("same session: 200/200 -> 200/403 -> 401/401")
 
 
+def check_redirects(browser):
+    # Only synthetic GETs and two known loopback listeners. No ambient session headers.
+    hits, other_hits = [], []
+    with listen({}, "other", RUN, BUILD, hits=other_hits) as second:
+        redirects = {"/start": "/report", "/moved": url(second) + "report"}
+        with listen({"reader": "reader"}, "front", RUN, BUILD,
+                    redirects=redirects, hits=hits) as first:
+            origin = url(first)
+            report = origin + "report"
+
+            allowed = {origin + "start", origin + "moved"}
+
+            def intercept(route):
+                request = route.request
+                if request.method != "GET" or request.url not in allowed:
+                    return route.abort()
+                # Inspect this exact reply without automatically contacting its destination.
+                response = route.fetch(max_redirects=0, timeout=5000,
+                                       headers={"X-Fixture-Session": "reader"})
+                if 300 <= response.status < 400:
+                    target = urljoin(request.url, response.headers.get("location", ""))
+                    if response.status != 302 or target != report:
+                        return route.fulfill(status=403, content_type="text/plain", body="unexpected redirect")
+                    # Fetch only the approved report. Refuse a second redirect.
+                    response = route.fetch(url=report, max_redirects=0, timeout=5000,
+                                           headers={"X-Fixture-Session": "reader"})
+                    if 300 <= response.status < 400:
+                        return route.fulfill(status=403, content_type="text/plain", body="unexpected redirect")
+                return route.fulfill(response=response)
+
+            with browser.new_context(service_workers="block") as context:
+                context.route("**/*", intercept)
+                page = context.new_page()
+                reply = page.goto(origin + "start", timeout=8000)
+                if (not reply or reply.status != 200 or page.url != origin + "start"
+                        or page.locator("body").inner_text().strip() != "total 42"
+                        or reply.headers.get("x-fixture-run") != RUN
+                        or reply.headers.get("x-fixture-build") != BUILD):
+                    raise RuntimeError("missing approved report")
+
+                def refused(path):
+                    response = page.goto(origin + path, timeout=8000)
+                    if (not response or response.status != 403
+                            or page.locator("body").inner_text().strip() != "unexpected redirect"):
+                        raise RuntimeError("expected local redirect refusal")
+
+                refused("moved")
+                redirects["/report"] = url(second) + "report"
+                refused("start")
+            if hits != ["/start", "/report", "/moved", "/start", "/report"] or other_hits:
+                raise RuntimeError((hits, other_hits))
+            print("report 200 | other port 403 | second hop 403 | other listener: 0 GETs")
+
+
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         with playwright.chromium.launch() as browser:
             replay(browser)
+            check_redirects(browser)
