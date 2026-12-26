@@ -126,6 +126,31 @@ class Commands(unittest.TestCase):
             os.close(master)
         self.assertEqual(os.waitstatus_to_exitcode(status), 0)
 
+    def test_late_cleanup(self):
+        # Only these test children are in scope. Keep the kernel handle after wait.
+        cmd = [sys.executable, "-I", "-c", "import time; print('up', flush=True); time.sleep(5)"]
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE) as original:
+            try:
+                self.assertEqual(original.stdout.readline(), b"up\n")
+                handle = os.pidfd_open(original.pid)
+            finally:
+                if original.poll() is None:
+                    original.terminate()
+        try:
+            self.assertEqual(original.returncode, -signal.SIGTERM)
+            with subprocess.Popen(cmd, stdout=subprocess.PIPE) as retry:
+                try:
+                    self.assertEqual(retry.stdout.readline(), b"up\n")
+                    # A signal of zero only checks liveness. Never target a PID from a log.
+                    with self.assertRaises(ProcessLookupError):
+                        signal.pidfd_send_signal(handle, 0)
+                    self.assertIsNone(retry.poll())
+                finally:
+                    if retry.poll() is None:
+                        retry.terminate()
+        finally:
+            os.close(handle)
+
     def test_cancel_group(self):
         # A supervisor receives the group signal and reaps its separate-session child.
         supervisor = """
