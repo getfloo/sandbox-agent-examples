@@ -1,0 +1,1 @@
+{"name":"sandbox-first-command","private":true,"engines":{"node":">=22.19.0"},"dependencies":{"floo-sandbox":"0.9.2"}}

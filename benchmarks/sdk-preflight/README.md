@@ -22,9 +22,9 @@ Run the [first command](https://getfloo.com/docs/guides/sandboxes#create-a-sandb
 bash benchmarks/sdk-preflight/first.sh
 ```
 
-The wrapper installs each pair separately. It checks the same snippets on Python SDK 0.5.5 and Node SDK 0.7.15, then on Python 0.6.0 and Node 0.8.0. For each pair, expect nine Python first-command cases, three Python counter tests, eight Node first-command checks and one resize check per language. The final line is `Node resize requests OK`.
+The wrapper checks the same snippets with three isolated Python and Node SDK pairs. It starts with Python 0.5.5 and Node 0.7.15, then 0.6.0 and 0.8.0, then [Python 0.7.0](https://pypi.org/project/floo-sandbox/0.7.0/) and [Node 0.9.2](https://www.npmjs.com/package/floo-sandbox/v/0.9.2). For each pair, expect nine Python first-command cases, three Python counter tests, eight Node first-command checks and one resize check per language. The final line is `Node resize requests OK`.
 
-Both pairs send requests for 2048 MiB, 512 MiB and zero warm seconds through a test transport. The test verifies the requested settings. See the [resize replay](../intermittent-edit/repair-cost/#how-many-seconds-was-the-vm-attached-after-a-resize) for why a new target can differ from the memory held by the running VM.
+All three pairs send requests for 2048 MiB, 512 MiB and zero warm seconds through a test transport. The test verifies the requested settings. See the [resize replay](../intermittent-edit/repair-cost/#how-many-seconds-was-the-vm-attached-after-a-resize) for why a new target can differ from the memory held by the running VM.
 
 The snippets require `FLOO_SANDBOX_APP` because app names are unique across Floo. Choose an app in your org or an unused name for a new app. Both clients stop before sending a request if the name is empty. The replay supplies a different synthetic app name for each remaining case.
 
