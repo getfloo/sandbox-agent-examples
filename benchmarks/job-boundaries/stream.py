@@ -181,6 +181,39 @@ class Reader(unittest.TestCase):
         self.assertEqual(list(command.stdout), [BLOCK.decode()] * 20)
         print("slow viewer: 1,310,720 bytes still readable")
 
+    def test_command_deadline(self):
+        calls = []
+
+        def send(op, fields, data):
+            self.assertEqual(fields["sandbox_id"], ID)
+            calls.append(op)
+            if op == "session":
+                return {}, b""
+            if op == "run":
+                self.assertEqual(fields["timeout"], 3)
+                return {"process_id": "test", "chunks": [], "ended": True,
+                        "timed_out": True, "returncode": -9}, b""
+            if op == "wait":
+                return {"exit_code": None}, b""
+            if op == "terminate":
+                return {"exit_code": 137}, b""
+            raise AssertionError(op)
+
+        # One owned disposable job. Keep a preview on a different Agent Computer.
+        job = Sandbox.from_id(ID, client=wire.Remote(send))
+        try:
+            command = job.exec("python3", "test.py", timeout=3)
+            status = command.wait()
+            self.assertEqual(status, -1)
+            machine = job.poll()
+            self.assertIsNone(machine)
+        finally:
+            ended = job.terminate(wait=True)
+        self.assertEqual(ended, 137)
+        self.assertEqual(calls.count("terminate"), 1)
+        print("scripted command", status, "machine before cleanup", machine,
+              "machine after cleanup", ended)
+
     def test_unread_pipes(self):
         # A scripted sender feeds two binary streams. No reader runs until wait returns.
         finished = threading.Event()

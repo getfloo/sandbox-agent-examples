@@ -28,6 +28,23 @@ The late cleanup test keeps a Linux process descriptor open across exit and star
 
 The raw-mode test sends ordinary input and Ctrl+C through the current connection. A delayed keystroke and interrupt from the old connection must be refused. The foreground program reads exactly `x` and byte 3. It exits with a different code if it receives SIGINT. Contrast this with the signal-enabled test above.
 
+### Can a child use CPU after the command has exited?
+
+Use a separate Floo Agent Computer for a job whose cleanup must leave a preview untouched. A [command timeout](https://getfloo.com/docs/guides/sandbox-lifetime#does-a-test-timeout-end-the-sandbox) targets the groups in the command's session. Save outputs elsewhere and terminate the job's Agent Computer. A provider that must report CPU used by every descendant needs to expose those measurements separately.
+
+Run the [Linux replay](deadline.py) with a local Docker engine, Linux 5.3+ and the pinned Python 3.12 image already cached. The disposable container runs as an unprivileged user with no network or host mounts. Leave Docker's init option off so Python is PID 1 and reaps the synthetic children. The separate [client test](stream.py) needs uv and can download the pinned package.
+
+```bash
+docker run --rm --pull=never --network none --read-only --user 65534:65534 --pids-limit 16 --memory 128m -i python@sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3 python -IB - < benchmarks/job-boundaries/deadline.py
+uv run --no-project --python 3.12 benchmarks/job-boundaries/stream.py Reader.test_command_deadline
+```
+
+The replay starts a command with two children and a separate preview control. At its local deadline it signals both known process groups in the command session. After observing the parent's exit it requests two samples from the remaining child in a separate session. That child performs a small calculation between samples. A positive `child_cpu_delta` in nanoseconds measures only that interval. The controller ends that child by process descriptor, reaps it and checks that the preview still answers.
+
+Expect `two command groups stopped, separate child reaped, preview answered`. Missing, mismatched or early samples give no CPU verdict. A flat clock alone cannot show that a process ended. This tests a fixed tree and known identities, not discovery of arbitrary descendants or live enforcement by a provider.
+
+The Python 0.7.0 test expects `scripted command -1 machine before cleanup None machine after cleanup 137`. The sender supplies these outcomes to the real client. The last code comes from this fixture. It neither predicts the exit status of another job nor reports child CPU.
+
 ### Can I replay the resize and keys from Chromium?
 
 With Python 3.12, Playwright 1.58.0 and its Chromium installed, run the following from the repository root in Bash. Use a local Docker engine with the same image as above.
@@ -200,8 +217,9 @@ Changing 42 to 43 leaves the byte count unchanged and fails verification. A miss
 uv run --no-project --python 3.12 benchmarks/job-boundaries/stream.py
 ```
 
-The [Python 0.7.0 client check](stream.py) uses a scripted transport. Expect eleven tests to pass.
+The [Python 0.7.0 client check](stream.py) uses a scripted transport. Expect twelve tests to pass.
 
+- A [command deadline](#can-a-child-use-cpu-after-the-command-has-exited) leaves the scripted Agent Computer running until the caller terminates it.
 - With `text=False`, the SDK receives 64 chunks of 65,536 bytes on each stream before either reader starts. Both digests match after `wait()`. To run only this check, append `Reader.test_unread_pipes` to the command. The sender is simulated. The client uses the published package.
 - After the first line, a slow viewer leaves another 1,310,720 bytes readable in the client.
 - Closing stdout leaves the command running. The controller rejects a stale ID and requests termination while another reader waits. A second stop checks the same ID after a lost reply. This serialized example sends one termination request.
