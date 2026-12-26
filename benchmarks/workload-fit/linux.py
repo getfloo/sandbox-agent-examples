@@ -99,6 +99,15 @@ def verify_pair(folder, expected):
         raise ValueError("changed bytes")
 
 
+def verify_runtime(sysroot, expected):
+    for relative, fingerprints in expected.items():
+        path = sysroot / relative
+        if not path.is_file():
+            raise ValueError("missing runtime file")
+        if (digest(path), build_note(path)) != fingerprints:
+            raise ValueError("runtime mismatch")
+
+
 def measure_group(binary, count):
     # Each child holds a private allocation until all samples have been collected.
     children = []
@@ -195,9 +204,18 @@ int main(void) {
         job = self.root / "job"
         job.mkdir()
         binary = build(job, """
+#define _GNU_SOURCE
+#include <link.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/resource.h>
+static int record(struct dl_phdr_info *info, size_t size, void *context) {
+    if (info->dlpi_name[0] == '/') puts(info->dlpi_name);
+    return 0;
+}
 int main(void) {
+    dl_iterate_phdr(record, NULL);
+    fflush(stdout);
     struct rlimit r;
     if (getrlimit(RLIMIT_CORE, &r)) return 1;
     r.rlim_cur = 8 * 1024 * 1024;
@@ -207,22 +225,47 @@ int main(void) {
 """, "fixture", "-Wl,--build-id")
         debug = symbols(binary)
         recorded = (build_note(binary), digest(binary), digest(debug))
-        task = subprocess.run([binary], cwd=job, env={}, timeout=5)
+        task = subprocess.run([binary], cwd=job, env={}, timeout=5, stdout=subprocess.PIPE, text=True)
         self.assertEqual(task.returncode, -signal.SIGABRT)
         core = job / "core"
         self.assertTrue(0 < core.stat().st_size < 8 * 1024**2)
         saved = self.root / "report"
         saved.mkdir()
+        # Only our trusted fixture in the pinned read-only image supplies these paths.
+        libraries = [Path(line) for line in task.stdout.splitlines()]
+        self.assertEqual(len(libraries), 2)
+        [libc] = [p for p in libraries if p.name == "libc.so.6"]
+        [loader] = [p for p in libraries if p.name.startswith("ld-linux")]
+        sysroot = saved / "sysroot"
+        expected = {}
+        for path in (libc, loader):
+            relative = path.relative_to("/")
+            self.assertNotIn("..", relative.parts)
+            expected[relative] = digest(path), build_note(path)
+            target = sysroot / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
         items = [binary, debug, core, job / "fixture.c"]
         hashes = {p.name: digest(p) for p in items}
         for p in items:
             shutil.copyfile(p, saved / p.name)
         shutil.rmtree(job)
-        self.assertEqual(hashes, {p.name: digest(p) for p in saved.iterdir()})
+        self.assertEqual(hashes, {p.name: digest(p) for p in saved.iterdir() if p.is_file()})
         verify_pair(saved, recorded)
         self.assertIn("CORE (Core file)", run("readelf", "-h", "core", cwd=saved))
         self.assertIn("NT_PRSTATUS", run("readelf", "-n", "core", cwd=saved))
-        print(platform.machine(), "glibc 2.36, SIGABRT, ELF notes, build ID and four digests verified")
+        verify_runtime(sysroot, expected)
+        exported = sysroot / libc.relative_to("/")
+        exported.unlink()
+        with self.assertRaisesRegex(ValueError, "missing runtime file"):
+            verify_runtime(sysroot, expected)
+        shutil.copyfile(loader, exported)
+        with self.assertRaisesRegex(ValueError, "runtime mismatch"):
+            verify_runtime(sysroot, expected)
+        shutil.copyfile(libc, exported)
+        verify_runtime(sysroot, expected)
+        print(platform.machine(), "glibc 2.36, SIGABRT, core bundle and two runtime files verified")
+        print("missing libc and substituted library refused, original restored")
 
     def test_native(self):
         # Immutable by convention for these trusted local processes.
