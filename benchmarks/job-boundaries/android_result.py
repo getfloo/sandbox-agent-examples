@@ -1,6 +1,10 @@
 """Interpret a synthetic Android runner record. No emulator, APK or device required."""
 from dataclasses import dataclass, replace
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from xml.etree import ElementTree
 
 
@@ -17,6 +21,19 @@ class Capture:
     test_exit: int | None
     xml: str
     log: str
+    log_exit: int | None
+
+
+def capture_log(record, destination):
+    """For a trusted runner with a fresh, private path per invocation."""
+    command = ["adb", "-s", record.serial, "logcat", "-d", "-v", "raw", "SyncCheck:I", "*:S"]
+    with destination.open("xb") as output:
+        try:
+            status = subprocess.run(command, stdout=output, timeout=10).returncode
+        except subprocess.TimeoutExpired:
+            status = None
+    text = destination.read_text(errors="replace")
+    return replace(record, log=text, log_exit=status)
 
 
 def classify(record, run, serial, boot, case):
@@ -30,6 +47,8 @@ def classify(record, run, serial, boot, case):
         return "unconfirmed boot"
     if not record.installed:
         return "install failed"
+    if record.log_exit != 0:
+        return "capture failed"
     if record.test_exit is None or f"finished {run} {boot} {case}" not in record.log.splitlines():
         return "incomplete"
     try:
@@ -56,7 +75,7 @@ class Android(unittest.TestCase):
     def setUp(self):
         self.ok = Capture("run-8", "emulator-5554", "b1", "b1", True, True, True, 0,
                           '<testsuite run="run-8" boot="b1"><testcase name="sync"/></testsuite>',
-                          "finished run-8 b1 sync")
+                          "finished run-8 b1 sync", 0)
 
     def check(self, expected, **changes):
         self.assertEqual(classify(replace(self.ok, **changes), "run-8", "emulator-5554", "b1", "sync"),
@@ -93,6 +112,35 @@ class Android(unittest.TestCase):
             self.check("incomplete", xml=xml)
         self.check("incomplete", test_exit=None)
         self.check("incomplete", test_exit=1)
+
+    def test_capture_command(self):
+        # Supply synthetic bytes even on failure. No installed adb or device required.
+        for code in (0, 1, None):
+            def fake(command, *, stdout, timeout):
+                self.assertEqual(command, ["adb", "-s", "emulator-5554", "logcat", "-d",
+                                           "-v", "raw", "SyncCheck:I", "*:S"])
+                stdout.write(b"finished run-8 b1 sync\n")
+                if code is None:
+                    raise subprocess.TimeoutExpired(command, timeout)
+                return subprocess.CompletedProcess(command, code)
+
+            with self.subTest(code=code), TemporaryDirectory() as folder, patch("subprocess.run", fake):
+                path = Path(folder) / "run-8-b1.log"
+                blank = replace(self.ok, log="", log_exit=None)
+                result = capture_log(blank, path)
+                self.assertEqual(path.read_bytes(), b"finished run-8 b1 sync\n")
+                self.assertEqual(classify(result, "run-8", "emulator-5554", "b1", "sync"),
+                                 "passed" if code == 0 else "capture failed")
+                with self.assertRaises(FileExistsError):
+                    capture_log(blank, path)
+
+    def test_retry_same_boot(self):
+        # The same emulator can run the same test twice without rebooting.
+        new_xml = self.ok.xml.replace("run-8", "run-9")
+        retry = replace(self.ok, run="run-9", xml=new_xml)
+        self.assertEqual(classify(retry, "run-9", retry.serial, "b1", "sync"), "incomplete")
+        fresh = replace(retry, log=retry.log + "\nfinished run-9 b1 sync")
+        self.assertEqual(classify(fresh, "run-9", retry.serial, "b1", "sync"), "passed")
 
     def test_result(self):
         self.check("passed")

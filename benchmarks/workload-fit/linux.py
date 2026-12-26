@@ -122,6 +122,16 @@ def verify_pair(folder, expected):
         raise ValueError("changed bytes")
 
 
+def verify_core(path, attempt, expected_digest):
+    # Only synthetic dumps produced by the trusted fixture in this pinned image.
+    # The short argument fits Linux's process note. Never pass secrets here.
+    description = run("file", "-b", path.name, cwd=path.parent)
+    if f"from './fixture {attempt}'," not in description:
+        raise ValueError("wrong crash attempt")
+    if digest(path) != expected_digest:
+        raise ValueError("changed dump")
+
+
 def verify_runtime(sysroot, expected):
     for relative, fingerprints in expected.items():
         path = sysroot / relative
@@ -229,6 +239,7 @@ int main(void) {
         binary = build(job, """
 #define _GNU_SOURCE
 #include <link.h>
+#include <gnu/libc-version.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/resource.h>
@@ -237,6 +248,7 @@ static int record(struct dl_phdr_info *info, size_t size, void *context) {
     return 0;
 }
 int main(void) {
+    puts(gnu_get_libc_version());
     dl_iterate_phdr(record, NULL);
     fflush(stdout);
     struct rlimit r;
@@ -248,14 +260,33 @@ int main(void) {
 """, "fixture", "-Wl,--build-id")
         debug = symbols(binary)
         recorded = (build_note(binary), digest(binary), digest(debug))
-        task = subprocess.run([binary], cwd=job, env={}, timeout=5, stdout=subprocess.PIPE, text=True)
-        self.assertEqual(task.returncode, -signal.SIGABRT)
-        core = job / "core"
-        self.assertTrue(0 < core.stat().st_size < 8 * 1024**2)
+
+        def crash(directory, attempt):
+            task = subprocess.run(["./fixture", attempt], cwd=directory, env={}, timeout=5,
+                                  stdout=subprocess.PIPE, text=True)
+            self.assertEqual(task.returncode, -signal.SIGABRT)
+            dump = directory / "core"
+            self.assertTrue(0 < dump.stat().st_size < 8 * 1024**2)
+            version, *paths = task.stdout.splitlines()
+            self.assertEqual(version, "2.36")
+            return dump, paths
+
+        previous = self.root / "previous"
+        previous.mkdir()
+        shutil.copy2(binary, previous / "fixture")
+        self.assertEqual(digest(previous / "fixture"), recorded[1])
+        old, _ = crash(previous, "attempt-01")
+        core, paths = crash(job, "attempt-02")
+        verify_core(old, "attempt-01", digest(old))
+        verify_core(core, "attempt-02", digest(core))
+        # Even a valid hash of the wrong file must fail before publication.
+        with self.assertRaisesRegex(ValueError, "wrong crash attempt"):
+            verify_core(old, "attempt-02", digest(old))
+        shutil.rmtree(previous)
         saved = self.root / "report"
         saved.mkdir()
         # Only our trusted fixture in the pinned read-only image supplies these paths.
-        libraries = [Path(line) for line in task.stdout.splitlines()]
+        libraries = [Path(line) for line in paths]
         self.assertEqual(len(libraries), 2)
         [libc] = [p for p in libraries if p.name == "libc.so.6"]
         [loader] = [p for p in libraries if p.name.startswith("ld-linux")]
@@ -275,6 +306,16 @@ int main(void) {
         shutil.rmtree(job)
         self.assertEqual(hashes, {p.name: digest(p) for p in saved.iterdir() if p.is_file()})
         verify_pair(saved, recorded)
+        exported_core = saved / "core"
+        verify_core(exported_core, "attempt-02", hashes["core"])
+        with exported_core.open("ab") as output:
+            output.write(b"extra")
+        with self.assertRaisesRegex(ValueError, "changed dump"):
+            verify_core(exported_core, "attempt-02", hashes["core"])
+        with exported_core.open("r+b") as output:
+            output.truncate(exported_core.stat().st_size - len(b"extra"))
+        verify_core(exported_core, "attempt-02", hashes["core"])
+        print("same binary: stale attempt 01 refused, attempt 02 verified after export, changed dump refused")
         self.assertIn("CORE (Core file)", run("readelf", "-h", "core", cwd=saved))
         self.assertIn("NT_PRSTATUS", run("readelf", "-n", "core", cwd=saved))
         verify_runtime(sysroot, expected)
