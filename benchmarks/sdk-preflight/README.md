@@ -224,7 +224,7 @@ From the repository root with [uv](https://docs.astral.sh/uv/), run the two scri
 uv run --no-project --python 3.12 benchmarks/sdk-preflight/harness.py
 ```
 
-Expect `exit 1 -> reconnect -> exit 0, total 12`. The [harness](harness.py) uses `floo-sandbox==0.7.0` with synthetic replies. A second client reopens the original ID, checks the saved source and changes subtraction to addition. A local Python process runs each test. A changed file or finished workspace stops the edit. Only the creator requests termination. The read and write are separate calls. Coordinate concurrent writers in the app.
+Expect `exit 1 -> reconnect -> exit 0, total 12`. The [harness](harness.py) uses `floo-sandbox==0.7.0` with synthetic replies. A fresh Python interpreter reads the saved ID, reopens the original workspace and changes subtraction to addition. The mock stores the file in a temporary directory. The original process verifies the saved bytes and owns cleanup. A local Python process runs each test. A changed file or finished workspace stops the edit. The read and write are separate calls. Coordinate concurrent writers in the app.
 
 ## Which AgentEnv provider resets the task?
 
