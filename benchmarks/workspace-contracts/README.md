@@ -65,11 +65,23 @@ Run from the repository root with Python 3.12 and pip. The script builds its own
 
 ```bash
 python3 -IB benchmarks/workspace-contracts/upgrade.py
+python3 -IB benchmarks/workspace-contracts/race.py
 ```
 
 Version 2.0 installs but returns 41 instead of 42. A second installer exits with code 31 after writing 2.1. Both times a fresh interpreter still gets 42 from version 1.0. Only a successful retry switches A to 2.1. The test compares every file in B’s target and the shared wheel directory with its original digest.
 
 This example assumes a single writer per learner. It replaces a small file that names the active install on the same filesystem. It uses temporary directories on one machine, with no isolation between local users. It checks process interruption, not disk loss or power failure.
+
+[race.py](race.py) adds a separate two-writer case. Two pip installs use private directories and both pass before either tries to switch the same learner's active target. SQLite updates the pointer only if its revision still matches. Here 2.2 commits first. The delayed 2.1 result loses, and a repeated 2.2 commit finds one activation. The revision check accepts the first valid writer, regardless of version ordering. A fresh process checks each learner. B and the shared wheels must be unchanged.
+
+The script separately models a class with 100 passing results at [Floo rates](https://getfloo.com/docs/guides/sandbox-sizes#pricing). Each attempt uses 10 seconds for the learner's work. Common setup takes 50 seconds, either in every attempt or once in a separate build. Count one full vCPU during that work and five more warm seconds at 0.25 vCPU per VM, all with 512 MiB. A failed attempt uses the same time as a pass.
+
+| Attempts | Repeat setup, VM credits | Build once, VM credits | Build once per passing result |
+|---|---:|---:|---:|
+| 100 | 0.09010417 | 0.01794271 | 0.00017943 |
+| 110 | 0.09911458 | 0.01966146 | 0.00019661 |
+
+These are assumed billed seconds including startup. Extra build or restore time, storage, worker, app and plan fees are outside the model. No hosted timings or bills were collected.
 
 ## Check replacement inventory
 
@@ -77,9 +89,19 @@ This example assumes a single writer per learner. It replaces a small file that 
 python3 benchmarks/workspace-contracts/retire.py
 ```
 
-Nine tests check an application controller. Two SQLite connections reproduce an old warm machine arriving after the first inventory check. The controller rereads policy and inventory in the transaction that records the job. A pending create, changed approval or unconfirmed termination blocks it. After confirmation the retry finds one admission.
+Thirteen tests check an application controller. Two SQLite connections reproduce an old warm machine arriving after the first inventory check. The controller rereads policy and inventory in the transaction that records the job. A pending create, changed approval or unconfirmed termination blocks it. After confirmation the retry finds one admission.
 
 A separate case hashes two fixed Python programs. Only the approved bytes run and print `patched`. The replay uses synthetic inventory and trusted records. It cannot verify a hosted image, enumerate provider caches or guarantee remote execution after a crash. Record creates before requesting them, reconcile lost replies and recheck authorization at the executor.
+
+A second transaction checks the original admission when an executor claims the job. Revocation followed by reapproval, a replacement with the same image and a new pending create all invalidate the old handoff. A lost claim reply returns `reconcile`. The SQLite transaction cannot make a subsequent remote call atomic or prevent a later policy change.
+
+Run this additional mock with uv. Setup may download the pinned client.
+
+```bash
+uv run --no-project --python 3.12 --with floo-sandbox==0.7.0 python -I benchmarks/workspace-contracts/inventory.py
+```
+
+[inventory.py](inventory.py) exercises Python SDK request serialization against a fake service. Replacing tags removes the old copy from the class filter. Listing the app returns three handles. The controller asks to terminate only the owned old ID, preserving the new one and another class. All inventory and termination responses are simulated.
 
 ## Recheck a signed approval and a temporary input grant
 
