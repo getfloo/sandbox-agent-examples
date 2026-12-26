@@ -65,15 +65,21 @@ class Grant:
     owner: str
     report: str
     expires: int
+    revision: int = 1  # Increment on every grant change, including renewal.
     revoked: bool = False
 
 
-def read_report(grant, principal, now, request, reports, audit):
+def read_report(grant, principal, current, request, reports, audit):
     """App code. Only request comes from the guest. The app owns its API client."""
+    def authorize():
+        live, now = current()
+        if live != grant or principal != grant.owner or grant.revoked or now >= grant.expires:
+            raise PermissionError("request denied")
+
     event = {"job": grant.job, "policy": "report.read", "decision": "deny"}
     try:
-        if (principal != grant.owner or grant.revoked or now >= grant.expires
-                or request != {"operation": "report.read", "report": grant.report}):
+        authorize()
+        if request != {"operation": "report.read", "report": grant.report}:
             raise PermissionError("request denied")
         event["decision"] = "failed"
         # The trusted client accepts a report ID only, never a URL or arbitrary method.
@@ -84,6 +90,9 @@ def read_report(grant, principal, now, request, reports, audit):
         if (row.get("report") != grant.report or row.get("owner") != grant.owner
                 or type(row.get("cents")) is not int):
             raise ValueError("bad report")
+        # Authorize delivery separately. A network read can outlive its grant.
+        event["decision"] = "deny"
+        authorize()
         event["decision"] = "allow"
         return {"cents": row["cents"]}
     finally:
@@ -101,7 +110,34 @@ class AppPolicy(unittest.TestCase):
         }
 
     def call(self, principal="team-a", now=10):
-        return read_report(self.grant, principal, now, self.request, self.reports, self.audit)
+        return read_report(self.grant, principal, lambda: (self.grant, now),
+                           self.request, self.reports, self.audit)
+
+    def test_old_queued_read_after_renewal(self):
+        queued = self.grant
+        self.grant = replace(queued, revision=2)
+        with self.assertRaises(PermissionError):
+            read_report(queued, "team-a", lambda: (self.grant, 10), self.request,
+                        self.reports, self.audit)
+        self.reports.fetch.assert_not_called()
+        self.check_event("deny")
+        self.assertEqual(self.call(), {"cents": 200})
+
+    def check_late_read(self, latest):
+        current = Mock(side_effect=[(self.grant, 119), latest])
+        with self.assertRaises(PermissionError):
+            read_report(self.grant, "team-a", current, self.request, self.reports, self.audit)
+        self.reports.fetch.assert_called_once_with("R7")
+        self.check_event("deny")
+
+    def test_expiry_during_read(self):
+        self.check_late_read((self.grant, 120))
+
+    def test_revoked_during_read(self):
+        self.check_late_read((replace(self.grant, revoked=True, revision=2), 119))
+
+    def test_reissued_same_scope_during_read(self):
+        self.check_late_read((replace(self.grant, revision=3), 119))
 
     def check_event(self, decision):
         self.assertEqual(self.audit, [
