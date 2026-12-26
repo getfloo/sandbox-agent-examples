@@ -70,3 +70,15 @@ Expect six checks. The client distinguishes an omitted timeout, explicit `None` 
 The local controller reserves one of 16 places before creating each child. One pending create and 15 open children fill it. A verified copy of 42 followed by confirmed termination frees a place. Changed bytes fail verification. Losing the cleanup reply keeps the place reserved even when the copy succeeded.
 
 The transport supplies synthetic replies. The controller keeps its ledger and archive in memory for this test. Persist both outside the worker in a real app. The example cannot observe hosted admission, attachment or charges.
+
+## Can a replacement worker repeat a create after the first worker exits?
+
+```bash
+uv run --no-project --python 3.12 benchmarks/worker-recovery/handoff.py
+```
+
+Expect six local checks. The Python 0.7.0 client sees a scripted missing worker or lost reply. The app reserves the attempt before sending. A fresh connection sees the reservation even if the controller died before sending. Keep it unresolved until you have evidence.
+
+The fixture uses one SQLite file per owner, episode, policy and input revision. A trusted coordinator supplies synthetic receipts. Retirement means both that the exact child ended and that no earlier result can still commit. A committed zero prevents another start. After retirement without a grade, two replacement workers compete and one wins. An old create reply arriving afterward cannot reopen the retired attempt.
+
+This models a bounded retry of a pure calculation. Floo does not supply the fixture's receipt service. The test captures a named request separately to show what the client can serialize. A simulated response does not establish support for named children.
