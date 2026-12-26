@@ -112,6 +112,39 @@ def replay(browser):
                 print("same session: 200/200 -> 200/403 -> 401/401")
 
 
+def independent_sessions(browser):
+    # Two app-owned session stores and two synthetic handles. No real sign-in.
+    front_sessions = {"front-only": "reader"}
+    admin_sessions = {"admin-only": "admin"}
+    with listen(front_sessions, "front", RUN, BUILD) as front, \
+            listen(admin_sessions, "admin", RUN, BUILD) as admin:
+        allowed = {url(front), url(admin)}
+
+        def session(handle):
+            context = browser.new_context(service_workers="block",
+                                          extra_http_headers={"X-Fixture-Session": handle})
+            context.route("**/*", lambda r: r.continue_() if r.request.url in allowed else r.abort())
+            return context
+
+        with session("front-only") as reader, session("admin-only") as manager:
+            a, b = reader.new_page(), manager.new_page()
+            visit(a, front, 200, "total 42")
+            visit(a, admin, 401, "signed out")
+            visit(b, admin, 200, ADMIN)
+            visit(b, front, 401, "signed out")
+            # Rotate just the admin session. The previous tab must reauthenticate.
+            admin_sessions.clear()
+            admin_sessions["replacement"] = "admin"
+            visit(b, admin, 401, "signed out")
+            visit(a, front, 200, "total 42")
+            with session("replacement") as refreshed:
+                visit(refreshed.new_page(), admin, 200, ADMIN)
+            front_sessions.clear()
+            visit(a, front, 401, "signed out")
+            visit(b, admin, 401, "signed out")
+    print("separate sessions: cross-service 401/401 | renewed admin 200 | old admin 401 | frontend 200")
+
+
 def check_redirects(browser):
     # Only synthetic GETs and two known loopback listeners. No ambient session headers.
     hits, other_hits = [], []
@@ -170,4 +203,5 @@ if __name__ == "__main__":
     with sync_playwright() as playwright:
         with playwright.chromium.launch() as browser:
             replay(browser)
+            independent_sessions(browser)
             check_redirects(browser)

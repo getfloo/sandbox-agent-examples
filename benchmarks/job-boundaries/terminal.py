@@ -1,4 +1,5 @@
 """Local Linux PTY and process group checks. Only signals children of this test."""
+import json
 import os
 import pty
 import select
@@ -8,7 +9,17 @@ import subprocess
 import sys
 import termios
 import time
+import tty
 import unittest
+
+
+FRAME = [40, 132, 120, 3]
+if sys.argv[1:2] == ["--browser"]:
+    supplied = json.loads(sys.argv[2])
+    if supplied != FRAME or any(type(n) is not int for n in supplied):
+        raise ValueError("unexpected browser frame")
+    FRAME = supplied
+    del sys.argv[1:3]
 
 
 def read_until(fd, expected):
@@ -36,8 +47,8 @@ class Bridge:
         self.sequence = 0
         return self.generation
 
-    def interrupt(self, generation, data):
-        if generation != self.generation or data != b"\x03":
+    def key(self, generation, data):
+        if generation != self.generation or len(data) != 1:
             return False
         return os.write(self.master, data) == 1
 
@@ -77,18 +88,43 @@ class Commands(unittest.TestCase):
             second, peer = socket.socketpair()
             with second, peer:
                 current = bridge.connect()
-                self.assertTrue(bridge.resize(current, 1, *dimensions(second, peer, 40, 132)))
+                self.assertTrue(bridge.resize(current, 1, *dimensions(second, peer, *FRAME[:2])))
                 read_until(master, f"resize {pid} 40 132".encode())
                 self.assertFalse(bridge.resize(original, 2, 24, 80))
                 self.assertFalse(bridge.resize(current, 1, 24, 80))
                 self.assertEqual(termios.tcgetwinsize(master), (40, 132))
-                self.assertFalse(bridge.interrupt(original, b"\x03"))
-                second.sendall(b"\x03")
-                self.assertTrue(bridge.interrupt(current, peer.recv(1)))
+                self.assertFalse(bridge.key(original, b"\x03"))
+                second.sendall(bytes(FRAME[3:]))
+                self.assertTrue(bridge.key(current, peer.recv(1)))
         finally:
             _, status = os.waitpid(pid, 0)
             os.close(master)
         self.assertEqual(os.waitstatus_to_exitcode(status), 42)
+
+    def test_raw_input_after_reconnect(self):
+        pid, master = pty.fork()
+        if not pid:
+            signal.alarm(8)
+            signal.signal(signal.SIGINT, lambda *_: os._exit(41))
+            tty.setraw(0)
+            print("raw ready", flush=True)
+            keys = os.read(0, 1) + os.read(0, 1)
+            os._exit(0 if keys == b"x\x03" else 1)
+        try:
+            read_until(master, b"raw ready")
+            bridge = Bridge(master)
+            old = bridge.connect()
+            current = bridge.connect()
+            self.assertFalse(bridge.key(old, b"z"))
+            self.assertFalse(bridge.key(old, b"\x03"))
+            self.assertTrue(bridge.resize(current, 1, *FRAME[:2]))
+            self.assertEqual(termios.tcgetwinsize(master), (40, 132))
+            for value in FRAME[2:]:
+                self.assertTrue(bridge.key(current, bytes([value])))
+        finally:
+            _, status = os.waitpid(pid, 0)
+            os.close(master)
+        self.assertEqual(os.waitstatus_to_exitcode(status), 0)
 
     def test_cancel_group(self):
         # A supervisor receives the group signal and reaps its separate-session child.

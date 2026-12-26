@@ -44,6 +44,14 @@ def main():
                                  "FLOO_API_URL": "http://127.0.0.1:1"}, clear=True):
         with patch.object(carrier, "_asked", reply):
             app = App.lookup("fixture", create_if_missing=False)
+            for ports in ([3000, 3000], [0], [65536], list(range(3000, 3009))):
+                try:
+                    Sandbox.create(app=app, encrypted_ports=ports)
+                except InvalidError as error:
+                    if "encrypted_ports" not in str(error):
+                        raise
+                else:
+                    raise RuntimeError("invalid port list accepted")
             sb = Sandbox.create(app=app, encrypted_ports=[3000, 8000])
             try:
                 urls = {p: t.url for p, t in sb.tunnels().items()}
@@ -57,6 +65,14 @@ def main():
     process = Mock()
     process.wait.return_value = False
     command = ContainerProcess(process, pty=True)
+    for rows, cols in ((0, 80), (24, 65536), (1.5, 80), (True, 80)):
+        try:
+            command._experimental_resize_pty(rows, cols)
+        except InvalidError:
+            pass
+        else:
+            raise RuntimeError("invalid dimensions accepted")
+    process.resize.assert_not_called()
     command._experimental_resize_pty(32, 110)
     command.stdin.write(b"\x03")
     command.stdin.drain()
@@ -72,6 +88,7 @@ def main():
     if [call.args for call in process.resize.call_args_list] != [(32, 110), (40, 132)]:
         raise RuntimeError("unexpected resize requests")
     process.write.assert_called_once_with(b"\x03")
+    print("mock: four invalid port lists and four invalid resize requests rejected")
     print("mock: two HTTPS URLs, six app policy decisions, two live resizes, ended skipped, non-PTY rejected, Ctrl+C sent")
 
 
