@@ -80,3 +80,26 @@ Expect `Ran 7 tests` and `OK`. The reconnect and restore test checks one write a
 A file can verify this synthetic result. For a payment or message, reconcile the destination’s own receipt using the original operation ID. This test cannot establish delivery, VM persistence or hosted recovery time.
 
 > Agent prompt: Run the recovery tests. Trace the lost reply and identify where the app rejects stale bytes. Keep the write count at one.
+
+## Do 100 open chats need 100 sandboxes?
+
+Run [chat.py](chat.py) on Linux or macOS with uv. The first run may download Python and the SDK. No key, model or account is required.
+
+```bash
+uv run --no-project --python 3.12 benchmarks/tool-receipt/chat.py
+```
+
+Expect five tests. The client uses `floo-sandbox==0.7.0` with a simulated service. The test scripts the model’s choices and runs a fixed Python inventory check in a fresh local directory for each tool call. Local directories do not prove tenant isolation.
+
+- 90 text turns make zero sandbox creates. Ten tool turns produce ten out-of-stock reports.
+- The app records the sandbox ID and successful exit in SQLite, then drops its handles before importing the reports. A fresh controller uses `Sandbox.from_id` and `sb.filesystem.read_bytes` to collect each result without another command. It verifies job and contents, saves the result outside the workspace, then requests termination. Reopening all ten reports reads only the app database.
+- Two tabs contend for the same turn. One dispatch wins. Reusing that turn with different input fails. Two distinct chats under one owner can each use the same turn number.
+- The collector refuses another owner, a missing exit confirmation and a mismatched job. It leaves an uncertain job for reconciliation. The fixture removes all temporary directories at exit.
+
+The caller must authenticate the owner and check access to the chat. The fixture assumes one collector and a trusted tool with tiny output. For a live app, record cleanup separately, bound retries and reconcile unresolved jobs before the machine expires. A file alone cannot confirm an external side effect. This test requests a five-minute lifetime and blocked network access. It does not measure hosted enforcement or latency.
+
+The commands run serially. For a **modeled simultaneous peak**, ten small test VMs need ten free Agent Computer vCPUs. If each has its own attached one-vCPU Lite worker, ten pairs need twenty. With sixteen free vCPUs, admit at most eight pairs. Check the [current limits](https://getfloo.com/docs/guides/sandbox-limits).
+
+For 100 repetitions of this mix, assume each of the 1,000 tool calls uses three attached seconds at one full vCPU, then five warm seconds at the CPU floor. At [Floo’s small VM rates](https://getfloo.com/docs/guides/sandbox-sizes#pricing), `1000 × (3 × 0.0525 + 5 × 0.01875) / 3600` gives 0.069792 credits rounded. If a separate 512 MiB worker also spends 60 seconds on RAM standby per tool, add `1000 × 60 × 0.0075 / 3600 = 0.125` credits. The example does not time these waits. Add active worker time, extra attachment time, retries, app, database, model, storage, transfer and plan costs separately.
+
+Agent prompt: Run the check. Show why a second tab cannot trigger a second inventory scan, then identify which data the app must keep if the worker exits.
