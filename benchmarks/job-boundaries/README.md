@@ -62,7 +62,9 @@ Use Python 3.12 and OpenSSL 3 or later on macOS or Linux.
 python3 benchmarks/job-boundaries/results.py
 ```
 
-Expect five tests. A missing or corrupt final file leaves the prior manifest current. The first test has one publisher on a local filesystem. In the concurrent test, three publishers validate immutable sets of 300 files. The controller keeps its pointer in SQLite. One of two replacement callbacks commits. The superseded attempt and a replay cannot advance it. Readers verify all 300 digests in both the old and new sets.
+Expect six tests. A missing or corrupt final file leaves the prior manifest current. The first test has one publisher on a local filesystem. In the concurrent test, three publishers validate immutable sets of 300 files. The controller keeps its pointer in SQLite. One of two replacement callbacks commits. The superseded attempt and a replay cannot advance it. Readers verify all 300 digests in both the old and new sets.
+
+A reader pins the prior version. After publication, the final file in that version disappears. The reader withholds the whole set, including when the file is replaced by the same-length result from the newer version. Restoring the original bytes lets both downloads finish separately. This small test buffers every result before returning any bytes.
 
 The controller retains a signed report after the job directory disappears. On simulated day one the app removes one reader. Another still gets the signed bytes. A different project, the wrong job, a changed count and a request at the 30-day boundary all fail. The app models access, without timed deletion or a hosted storage service.
 
@@ -96,7 +98,15 @@ Use Python 3.10 or later and a locally installed Rust toolchain with Cargo.
 python3 benchmarks/job-boundaries/cargo.py
 ```
 
-Two local threads compete for one project A key. The dispatcher grants one writer in SQLite. The other attempt cannot release the key. A failed build leaves it blocked for inspection. A tiny crate builds offline. Cargo reports fresh false, true, false for projects A, A, B and all three binaries return 42. The test separates directories. Only a trusted controller can decide which storage each caller can access. Never share writable compiler output across trust boundaries.
+Two local threads compete for one project A key. The dispatcher grants one writer in SQLite. The other attempt cannot release the key. A failed build leaves it blocked for inspection. A tiny crate builds offline. Five native builds print 42, 42, 42, 43, 42. Cargo reports fresh only on the second and fifth. The fourth enables the extra feature. A stale cache request fails for another project, feature set, target or regenerated lockfile. The test separates directories. Only a trusted controller can decide which storage each caller can access. Never share writable compiler output across trust boundaries.
+
+Check the Python SDK locally with uv. The read-only volume handle rejects a removal with network connections disabled. This checks client behavior only.
+
+```bash
+uv run --no-project --python 3.12 --with floo-sandbox==0.7.0 python -I benchmarks/job-boundaries/cargo.py --check-sdk
+```
+
+To check a second target, append `--check-target aarch64-unknown-linux-musl` only if that target is installed and differs from your host. The two offline `cargo check` calls report fresh false then true without linking or running a binary for that target.
 
 ## Can an urgent fix go first and can I inject a delayed reply?
 

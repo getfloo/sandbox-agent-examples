@@ -44,6 +44,24 @@ def commit_set(root, run, generation, ready=None):
         """, (manifest, run, generation)).rowcount
 
 
+def read_set(root, manifest):
+    # One trusted controller snapshot. Buffer this tiny set before returning any bytes.
+    index = json.loads(manifest)
+    files = index["files"]
+    if set(files) != {f"{i:03}.txt" for i in range(300)}:
+        raise ValueError("incomplete manifest")
+    batch = {}
+    for name, digest in files.items():
+        path = root / index["run"] / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("missing result")
+        data = path.read_bytes()
+        if sha256(data).hexdigest() != digest:
+            raise ValueError("changed result")
+        batch[name] = data
+    return batch
+
+
 def seed(folder):
     folder.mkdir()
     for i in range(300):
@@ -138,11 +156,36 @@ class Results(unittest.TestCase):
                 self.assertTrue(all(previous[k] != v for k, v in json.loads(body)["files"].items()))
                 # A reader that started before the switch can finish the original set.
                 for frozen in (prior, body):
-                    index = json.loads(frozen)
-                    self.assertEqual(len(index["files"]), 300)
-                    for name, digest in index["files"].items():
-                        raw = (root / index["run"] / name).read_bytes()
-                        self.assertEqual(sha256(raw).hexdigest(), digest)
+                    self.assertEqual(len(read_set(root, frozen)), 300)
+
+    def test_download_after_switch(self):
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            current = root / "current.json"
+            for name in ("old", "new"):
+                seed(root / name)
+            publish(root, "old")
+            pinned = current.read_text()
+            last = root / "old" / "299.txt"
+            saved = last.read_bytes()
+            publish(root, "new")
+            fresh = current.read_text()
+            delivered = []
+            # In both cases the new version has a valid file at exactly the same relative path.
+            last.unlink()
+            with self.assertRaisesRegex(ValueError, "missing result"):
+                delivered.extend(read_set(root, pinned).values())
+            last.write_bytes((root / "new" / "299.txt").read_bytes())
+            self.assertEqual(last.stat().st_size, len(saved))
+            with self.assertRaisesRegex(ValueError, "changed result"):
+                delivered.extend(read_set(root, pinned).values())
+            self.assertEqual(delivered, [])
+            # Simulate recovery from a verified copy. A new download can use the new version.
+            last.write_bytes(saved)
+            for manifest, name in ((pinned, "old"), (fresh, "new")):
+                expected = {f"{i:03}.txt": f"{name} {i*i}\n".encode() for i in range(300)}
+                self.assertEqual(read_set(root, manifest), expected)
+            self.assertEqual(current.read_text(), fresh)
 
     def test_report(self):
         with TemporaryDirectory() as trusted:

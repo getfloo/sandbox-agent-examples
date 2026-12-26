@@ -1,4 +1,5 @@
 """Compile a trusted synthetic crate offline and separate two cache owners."""
+import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from hashlib import sha256
@@ -8,6 +9,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 from threading import Barrier
+import unittest
 from tempfile import TemporaryDirectory
 
 
@@ -16,22 +18,48 @@ def run(*args, env, cwd):
                           text=True, check=True)
 
 
-def key(namespace, lock, compiler, target, profile):
-    data = [namespace, sha256(lock).hexdigest(), compiler, target, profile]
+def key(namespace, lock, compiler, target, profile, features=()):
+    data = [namespace, sha256(lock).hexdigest(), compiler, target, profile, sorted(features)]
     return sha256(json.dumps(data, separators=(",", ":")).encode()).hexdigest()
 
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--check-target", help="another installed Rust target for cargo check")
+parser.add_argument("--check-sdk", action="store_true", help="check the Python 0.7.0 read-only handle")
+options = parser.parse_args()
+other = options.check_target
+
+if options.check_sdk:
+    from importlib.metadata import version
+    from unittest.mock import patch
+    from floo_sandbox import Volume, exception
+
+    if version("floo-sandbox") != "0.7.0":
+        raise RuntimeError("expected floo-sandbox 0.7.0")
+    with patch("socket.socket.connect", side_effect=AssertionError("offline")):
+        volume = Volume.from_id("synthetic-cache").read_only()
+        try:
+            volume.remove_file("fixture")
+        except exception.InvalidError as error:
+            print("read-only handle:", error)
+        else:
+            raise RuntimeError("unexpected write")
 
 with TemporaryDirectory() as tmp:
     folder = Path(tmp)
     env = {**os.environ, "CARGO_HOME": str(folder / "cargo"), "CARGO_NET_OFFLINE": "true"}
     root = folder / "crate"
     (root / "src").mkdir(parents=True)
-    (root / "Cargo.toml").write_text('[package]\nname="fixture"\nversion="1.0.0"\nedition="2021"\n')
-    (root / "src/main.rs").write_text('fn main(){println!("42");}\n')
+    (root / "Cargo.toml").write_text('[package]\nname="fixture"\nversion="1.0.0"\nedition="2021"\n[features]\nextra=[]\n')
+    (root / "src/main.rs").write_text('fn main(){println!("{}", if cfg!(feature="extra") {43} else {42});}\n')
     run("cargo", "generate-lockfile", "--offline", env=env, cwd=root)
     lock = (root / "Cargo.lock").read_bytes()
     rust = run("rustc", "-vV", env=env, cwd=root).stdout
     host = next(line[6:] for line in rust.splitlines() if line.startswith("host: "))
+    if other:
+        targets = run("rustc", "--print", "target-list", env=env, cwd=root).stdout.splitlines()
+        if other == host or other not in targets:
+            raise ValueError("supply a different built-in Rust target")
     args = ("project-A", lock, rust, host, "debug")
     first = key(*args)
     variants = {first}
@@ -52,8 +80,11 @@ with TemporaryDirectory() as tmp:
             return db.execute("DELETE FROM writers WHERE cache=? AND attempt=?",
                               (cache, attempt)).rowcount
 
-    def build(project, attempt, expected, barrier=None):
-        cache = key(project, *args[1:])
+    def build(project, attempt, expected, barrier=None, *, triple=host, features=(), requested=None):
+        # The trusted dispatcher supplies project and inputs. Treat a caller's cache ID as a hint.
+        cache = key(project, (root / "Cargo.lock").read_bytes(), rust, triple, "debug", features)
+        if requested is not None and cache != requested:
+            raise ValueError("cache belongs to different build inputs")
         with closing(sqlite3.connect(registry)) as db, db:
             claimed = db.execute("INSERT OR IGNORE INTO writers VALUES (?, ?)",
                                  (cache, attempt)).rowcount
@@ -65,13 +96,24 @@ with TemporaryDirectory() as tmp:
         if not claimed:
             return False
         target = folder / cache
-        result = run("cargo", "build", "--frozen", "--message-format=json",
+        command = "build" if triple == host else "check"
+        flags = ["--features", ",".join(features)] if features else []
+        result = run("cargo", command, "--frozen", "--message-format=json",
+                     "--target", triple, *flags,
                      env={**env, "CARGO_TARGET_DIR": str(target)}, cwd=root)
         events = [json.loads(line) for line in result.stdout.splitlines()]
-        [build] = [e for e in events if e["reason"] == "compiler-artifact" and e["executable"]]
-        if build["fresh"] != expected or run(build["executable"], env=env, cwd=root).stdout != "42\n":
-            raise RuntimeError("wrong cache or output")
-        print(project, "fresh", build["fresh"], "output 42")
+        [artifact] = [e for e in events if e["reason"] == "compiler-artifact"]
+        if artifact["fresh"] != expected or sorted(artifact["features"]) != sorted(features):
+            raise RuntimeError("wrong cache or features")
+        label = "checked only"
+        if command == "build":
+            binary = Path(artifact["executable"])
+            if not binary.is_relative_to(target / triple):
+                raise RuntimeError("wrong output directory")
+            label = "43" if features else "42"
+            if run(binary, env=env, cwd=root).stdout != label + "\n":
+                raise RuntimeError("wrong output")
+        print(project, triple, "fresh", artifact["fresh"], label)
         # A failed build leaves the key blocked until the controller inspects it.
         if release(cache, attempt) != 1:
             raise RuntimeError("lost ownership")
@@ -84,4 +126,25 @@ with TemporaryDirectory() as tmp:
             raise RuntimeError("expected one admitted writer")
     if not build("project-A", "a3", True) or not build("project-B", "b1", False):
         raise RuntimeError("unexpected contention")
-    print("two competing requests, one writer, three verified binaries")
+    checks = unittest.TestCase()
+    for project, triple, features in (("project-B", host, ()), ("project-A", host, ("extra",)),
+                                      ("project-A", other or "different-target", ())):
+        with checks.assertRaisesRegex(ValueError, "cache belongs to different build inputs"):
+            build(project, "stale", False, triple=triple, features=features, requested=first)
+    if not (build("project-A", "a4", False, features=("extra",)) and
+            build("project-A", "a5", True, requested=first)):
+        raise RuntimeError("unexpected contention")
+    print("one writer, five verified binaries")
+    if other:
+        if not (build("project-A", "a6", False, triple=other) and
+                build("project-A", "a7", True, triple=other)):
+            raise RuntimeError("unexpected contention")
+
+    manifest = root / "Cargo.toml"
+    manifest.write_text(manifest.read_text().replace('version="1.0.0"', 'version="1.0.1"'))
+    run("cargo", "generate-lockfile", "--offline", env=env, cwd=root)
+    if (root / "Cargo.lock").read_bytes() == lock:
+        raise RuntimeError("unchanged lock")
+    with checks.assertRaisesRegex(ValueError, "cache belongs to different build inputs"):
+        build("project-A", "stale-lock", False, requested=first)
+    print("four stale keys rejected: project, feature, target, lock")
