@@ -46,3 +46,7 @@ Three temporary servers take turns on one loopback port. Chromium sees HTTP 200 
 A second port serves an admin report. Keep the browser context and its synthetic session handle open. Both handlers check the current role on each request. Expect frontend/admin status pairs `200/200`, `200/403`, then `401/401` after downgrade and sign-out. The test checks the exact response bodies, including denials. Access changes cannot erase an earlier response.
 
 Both listeners bind only to 127.0.0.1. This tests application behavior on a local machine. No public port, hosted access policy or cloud job is involved.
+
+A fresh Chromium context tests a redirect with two local listeners. The test intercepts two exact GET paths. It uses [Playwright route.fetch](https://playwright.dev/python/docs/api/class-route#route-fetch) with `max_redirects=0` and fetches only one fixed report URL after checking the first 302. It serves the approved bytes under the original page URL. Chromium must render `total 42` with the current build and attempt.
+
+A redirect to a different port on the same host and a second redirect from the approved report each get a synthetic 403 from the test. The other listener receives zero GETs. This is an assertion for these fixture paths. It does not enforce network isolation for arbitrary browser code or prove hosted routing.

@@ -127,7 +127,7 @@ With uv, setup can download Python and the SDK.
 uv run --no-project --python 3.12 --with floo-sandbox==0.7.0 python -I benchmarks/workspace-contracts/options.py
 ```
 
-Seven unsupported settings fail before transport, including the proposed CPU selectors `architecture`, `arch` and `platform`. The Python check only covers this pinned version. Combining a domain allowlist with a network block also fails. The mock checks that two separate creates carry the expected allowlist and block. The private SDK transport hook is version-specific. No identity, network route or hosted policy was exercised.
+Seven unsupported settings fail before transport, including the proposed CPU selectors `architecture`, `arch` and `platform`. The Python check only covers this pinned version. Combining a domain allowlist with a network block also fails. The mock checks separate creates for a hostname and an outbound block. Two more creates compare documentation-only IP ranges. Python normalizes `203.0.113.18/24` to `203.0.113.0/24` even with an exact hostname in the other list. Both .18 and .19 are in that range. With only `203.0.113.18/32`, .19 is outside it. The test checks the serialized fields and IP arithmetic without contacting either address. The private SDK transport hook is version-specific. No identity, network route or hosted policy was exercised.
 
 Agent prompt: Compare the data in a Git archive with the files recovered in CI. Identify the observed event and separate app checks from machine guarantees.
 
