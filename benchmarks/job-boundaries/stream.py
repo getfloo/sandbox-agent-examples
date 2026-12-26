@@ -181,6 +181,44 @@ class Reader(unittest.TestCase):
         self.assertEqual(list(command.stdout), [BLOCK.decode()] * 20)
         print("slow viewer: 1,310,720 bytes still readable")
 
+    def test_unread_pipes(self):
+        # A scripted sender feeds two binary streams. No reader runs until wait returns.
+        finished = threading.Event()
+
+        def send(op, fields, data):
+            if op == "session":
+                return {}, b""
+            if op == "run":
+                return {"process_id": "compile", "chunks": [], "ended": False}, b""
+            if op == "output":
+                index = fields["after"]
+                if index == 128:
+                    return {"chunks": [], "ended": True, "returncode": 0}, b""
+                if not 0 <= index < 128:
+                    raise AssertionError(index)
+                tag = 1 + index % 2
+                chunk = bytes([tag, index // 2]) * 32768
+                return {"chunks": [[tag, len(chunk)]], "ended": False}, chunk
+            if op == "forget":
+                finished.set()
+                return {}, b""
+            raise AssertionError(op)
+
+        sb = Sandbox.from_id(ID, client=wire.Remote(send))
+        proc = sb.exec("compiler", text=False, timeout=30)
+        self.assertTrue(finished.wait(10))
+        self.assertEqual(proc.wait(), 0)
+        for tag, stream in enumerate((proc.stdout, proc.stderr), 1):
+            expected, actual, size = sha256(), sha256(), 0
+            for index in range(64):
+                expected.update(bytes([tag, index]) * 32768)
+            for chunk in stream:
+                actual.update(chunk)
+                size += len(chunk)
+            self.assertEqual(size, 4194304)
+            self.assertEqual(actual.digest(), expected.digest())
+            print("SDK stream", tag, "verified after exit", size)
+
     def test_close_and_cancel(self):
         command = self.start("cancel")
         command.stdout.close()
