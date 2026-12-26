@@ -428,3 +428,17 @@ Setup may download Python and the SDK. The test supplies no credentials and refu
 For a provider that offers GPUs, record queue time, first valid output, device model and software versions per attempt. Compare total measured charges across all attempts divided by unique accepted rollouts. A retry can add cost without adding a result. If none pass, report the failures without a unit price. This check measures no GPU or provider performance.
 
 Agent prompt: Distinguish a CPU rollout calling a remote model from a simulator that requires a local CUDA device.
+
+## How many mixed evaluations can I run together?
+
+With Python 3.12, from the repository root:
+
+```bash
+python3 benchmarks/cpu-rollouts/test_mixed.py
+```
+
+Three checks use the existing scorer. One fixed group has four 1-vCPU, 512 MiB tasks and one 4-vCPU, 8 GiB task. Each group stays with one dispatcher. With 64 available vCPUs the app can admit eight groups. One small Lite worker fits three groups under its child limit. Keep two children open without attached VMs and it fits two. Three small Lite workers with no other children fit seven groups in total.
+
+The SQLite test generates outputs in one process. Reopen the batch with 999 accepted grades. After simulated confirmation that the missing attempt ended, replace only episode 4. Reject a delayed result, a wrong episode and duplicate delivery. Expect 1,000 grades and 900 points.
+
+The [compute model](https://getfloo.com/docs/guides/sandbox-sizes#pricing) assumes 800 small and 201 large attempts including the retry. Each uses 30 seconds at 1 or 2 actual vCPUs respectively, then five seconds at its 0.25 or 1 vCPU floor. Memory stays attached for all 35 seconds. At 0.045 credits per vCPU-hour and 0.015 per GiB-hour, expect 0.76864583 test VM credits, or 0.000768646 per grade. Excludes startup, app or worker usage, storage, model calls, transfer and plan fees. No throughput, host capacity or cost is measured.
