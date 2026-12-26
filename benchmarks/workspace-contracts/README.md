@@ -23,6 +23,16 @@ The script refuses to pull an image. It uses two disposable containers with read
 
 The first container also tests a second revision. The package alone fails because it now imports `shared/fees/adjust.py`. Exporting that file from the same commit excludes its sibling and ignores an uncommitted edit. An overlay onto the old tree prints `47` but leaves both spellings of the renamed module. A fresh export has only `rate.py`, verifies the helper digest and prints `47`. Changing the helper fails verification before another run. The fixture uses a small local archive and measures no hosted transfer or storage.
 
+## Does the selected archive contain the reviewed bytes?
+
+From the repository root with Bash, Git and tar, run the synthetic export locally.
+
+```bash
+bash benchmarks/workspace-contracts/package_files.sh
+```
+
+[Git archive attributes](https://git-scm.com/docs/git-archive#_attributes) can omit a file or substitute text. The test resolves the exact spelling in the commit before export. It catches a missing rate and a rewritten label, then reads the two approved regular files directly by commit and path. It recovers 42 despite an uncommitted edit to 500. Replacing just the label fails verification. This example uses generated inputs and a fixed list. Respect intentional export exclusions. Only send files approved for transfer.
+
 ## Recover a missing submodule commit
 
 Run from the repository root with Bash and Git.
@@ -32,6 +42,8 @@ bash benchmarks/workspace-contracts/gitlink.sh
 ```
 
 The controller creates two local repositories. CI has library revision one. A patch stages a gitlink to two, but the approved repository has advanced to three. The check leaves the old checkout untouched while two is missing. After a local fetch it restores exactly two. A retry reads the same revision without a second checkout. The controller accepts only the literal path `packages/tax/lib`. Use only the generated repositories. The script enables local Git file transport for these fixtures.
+
+The second checkout has a clean library at the pinned revision with `deps/rates` missing. The script checks the expected parent, nested commit and local source, restores only that path and skips the newer branch tip. A second call skips the checkout. A local draft blocks recovery without losing the edit. Use an independently approved source and a fresh checkout for real CI.
 
 ## Which edit reached the browser?
 
@@ -43,7 +55,9 @@ python3 benchmarks/workspace-contracts/browser.py
 
 The server binds an ephemeral port on 127.0.0.1. The browser stays on one page as Node replaces `message.txt` three times. The first and last edits require real directory events. Stop the watcher for the middle edit, then register it again and read the saved file once. Expect `first`, `offline`, `final` in order.
 
-A path outside the fixture, a duplicate edit and an ID reused with different content leave the count at three writes and three browser updates. The server keeps edit IDs in memory. Only the watcher restarts. This test uses local temporary storage and makes no claim about events on a hosted mount or recovery after server exit.
+A path outside the fixture, a duplicate edit and an ID reused with different content leave the count at three writes and three browser updates. Next a Node process exits with code 23 after replacing the file and before acknowledging the edit. A new process and a new browser page recover `saved` by scanning the retained file. A duplicate request and an ID conflict produce no write. A real event renders `newer`. Replaying the old ID again leaves `newer` intact.
+
+The controller uses one writer, two synthetic edits and one local file containing both the content and edit IDs. A rename makes them visible together. This tests process exit only. It gives no power-loss durability, cross-writer coordination, preserved browser session or hosted mount guarantee. A production app needs bounded receipt retention and a conflict policy.
 
 ## Keep a working package during a failed upgrade
 
