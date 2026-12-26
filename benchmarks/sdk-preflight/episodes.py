@@ -5,6 +5,7 @@
 """Separate an AgentEnv provider routing check from a local Docker file test."""
 import argparse
 import asyncio
+from hashlib import sha256
 import os
 import subprocess
 import tempfile
@@ -12,6 +13,7 @@ from importlib.metadata import version
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
+from zipfile import ZipFile
 
 DIGEST = "sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3"
 IMAGE = "python@" + DIGEST
@@ -85,23 +87,52 @@ def episodes():
     if os.environ.get("DOCKER_HOST") or not docker(
             "context", "inspect", "--format", "{{.Endpoints.docker.Host}}").startswith("unix://"):
         raise RuntimeError("use a local Unix socket context without DOCKER_HOST")
-    # pip is a preinstalled dependency in this image. No package installation in either job.
-    body = """
-from pathlib import Path
-import pip
-p = Path('/tmp/episode')
-with p.open('x') as f:
-    f.write('this episode')
-if p.read_text() != 'this episode':
-    raise RuntimeError("marker missing")
-print(pip.__version__)
+    common = ["docker", "run", "--pull=never", "--rm", "--network=none",
+              "--read-only", "--tmpfs", "/tmp"]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        # Build a tiny local wheel with no hooks or external dependencies.
+        wheel = root / "episode_rule-1.0-py3-none-any.whl"
+        info = "episode_rule-1.0.dist-info/"
+        source = b"def score(x): return x * 2\n"
+        with ZipFile(wheel, "w") as package:
+            package.writestr("episode_rule.py", source)
+            package.writestr(info + "METADATA", "Metadata-Version: 2.1\nName: episode-rule\nVersion: 1.0\n")
+            package.writestr(info + "WHEEL", "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
+            package.writestr(info + "RECORD", "".join(f"{name},,\n" for name in
+                                                   [*package.namelist(), info + "RECORD"]))
+        subprocess.run([*common, "--user", f"{os.getuid()}:{os.getgid()}",
+                        "-v", f"{root}:/setup:rw", IMAGE, "python", "-Im", "pip",
+                        "install", "--no-index", "--no-cache-dir", "--no-deps", "--no-compile",
+                        "--target", "/setup/deps", "/setup/" + wheel.name], check=True, timeout=60)
+        deps = root / "deps"
+        digest = sha256(source).hexdigest()
+        body = """
+import errno, hashlib, pathlib, sys
+sys.path.insert(0, "/deps")
+import episode_rule
+path = pathlib.Path(episode_rule.__file__)
+if path != pathlib.Path("/deps/episode_rule.py") or episode_rule.score(21) != 42:
+    raise RuntimeError("wrong package")
+try:
+    (path.parent / "answer").touch(exist_ok=False)
+except OSError as error:
+    if error.errno != errno.EROFS:
+        raise
+else:
+    raise RuntimeError("dependency directory is writable")
+with open("/tmp/answer", "x") as f:
+    f.write("42")
+print(hashlib.sha256(path.read_bytes()).hexdigest())
+sys.exit(int(sys.argv[1]))
 """
-    versions = [docker("run", "--pull=never", "--rm", "--network=none", "--read-only",
-                       "--tmpfs", "/tmp", IMAGE, "python", "-IB", "-c", body)
-                for _ in range(2)]
-    if not versions[0] or versions[0] != versions[1]:
-        raise RuntimeError(versions)
-    print(f"2 fresh directories, same preinstalled pip {versions[0]}")
+        for status in (31, 0):
+            result = subprocess.run([*common, "-v", f"{deps}:/deps:ro", IMAGE,
+                                     "python", "-ISB", "-c", body, str(status)],
+                                    text=True, capture_output=True, timeout=30)
+            if result.returncode != status or result.stdout.strip() != digest:
+                raise RuntimeError(result)
+        print("1 offline install, 2 fresh answer files, read-only package, exits 31 then 0")
 
 
 if __name__ == "__main__":

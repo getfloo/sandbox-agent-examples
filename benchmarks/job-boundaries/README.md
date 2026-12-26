@@ -52,7 +52,7 @@ Use Python 3.10 or later and a locally installed Rust toolchain with Cargo.
 python3 benchmarks/job-boundaries/cargo.py
 ```
 
-A tiny crate builds offline. Cargo reports fresh false, true, false for projects A, A, B and all three binaries return 42. The test separates directories. Only a trusted controller can decide which storage each caller can access. Never share writable compiler output across trust boundaries.
+Two local threads compete for one project A key. The dispatcher grants one writer in SQLite. The other attempt cannot release the key. A failed build leaves it blocked for inspection. A tiny crate builds offline. Cargo reports fresh false, true, false for projects A, A, B and all three binaries return 42. The test separates directories. Only a trusted controller can decide which storage each caller can access. Never share writable compiler output across trust boundaries.
 
 ## Can an urgent fix go first and can I inject a delayed reply?
 
@@ -72,11 +72,12 @@ Agent prompt: Explain which state the controller must preserve, what a fresh pro
 uv run --no-project --python 3.12 benchmarks/job-boundaries/stream.py
 ```
 
-The [Python 0.7.0 client check](stream.py) uses a scripted transport. Expect four tests to pass.
+The [Python 0.7.0 client check](stream.py) uses a scripted transport. Expect five tests to pass.
 
 - After the first line, a slow viewer leaves another 1,310,720 bytes readable in the client.
 - Closing stdout leaves the command running. The controller rejects a stale ID and requests termination while another reader waits. A second stop checks the same ID after a lost reply. This serialized example sends one termination request.
-- An unconfirmed stop stays unresolved. Do not mark it complete.
+- An unconfirmed stop stays unresolved. Persist the stop request before sending it. A crash between recording and sending needs investigation.
+- A fresh controller checks the pending ID without repeating the stop. A late machine exit of 0 and a command exit of 137 are independent scripted replies. Only the command result can settle this test.
 - A broken output stream leaves the command outcome unknown. Reopening the Agent Computer checks its state. The fixture never starts a replacement command.
 
 The controller owns the entire disposable Agent Computer. A real app must authorize the attempt, keep the ID durable and coordinate concurrent stop requests. This test measures no cancellation delay.

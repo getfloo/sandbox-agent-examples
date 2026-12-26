@@ -3,7 +3,11 @@
 # dependencies = ["floo-sandbox==0.7.0"]
 # ///
 """Exercise the released client with a scripted transport. No guest or network."""
+import sqlite3
+import tempfile
 import threading
+from contextlib import closing
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 import unittest
 from importlib.metadata import version
@@ -16,14 +20,19 @@ ID = "owned-attempt-7"
 BLOCK = b"x" * 65535 + b"\n"
 
 
-def stop(owned, requested, client):
-    # A serialized controller retains the authorized attempt ID until reconciliation.
+def stop(owned, requested, client, journal):
+    # One disposable machine ID per authorized attempt. Keep the claim on restart.
     if requested != owned:
         raise ValueError("stale attempt")
     sb = Sandbox.from_id(owned, client=client)
     code = sb.poll()
     if code is not None:
         return code
+    with closing(sqlite3.connect(journal)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS stops (id TEXT PRIMARY KEY)")
+        claimed = db.execute("INSERT OR IGNORE INTO stops VALUES (?)", (owned,)).rowcount
+    if not claimed:
+        return None  # Still unresolved. Even a crash before send needs investigation.
     try:
         return sb.terminate(wait=True)
     except exception.ConnectionError:
@@ -84,6 +93,7 @@ class Reader(unittest.TestCase):
         self.enterContext(patch("socket.socket.connect", side_effect=AssertionError("offline")))
 
     def start(self, case):
+        self.journal = Path(self.enterContext(tempfile.TemporaryDirectory())) / "controller.db"
         self.backend = Fixture(case)
         self.addCleanup(self.backend.release.set)
         self.controller = wire.Remote(self.backend.send)
@@ -111,7 +121,7 @@ class Reader(unittest.TestCase):
         self.assertIsNone(command.poll())
         self.assertNotIn("terminate", self.backend.calls)
         with self.assertRaisesRegex(ValueError, "stale"):
-            stop(ID, "older-attempt", self.controller)
+            stop(ID, "older-attempt", self.controller, self.journal)
         self.assertNotIn("terminate", self.backend.calls)
         viewer = threading.Event()
 
@@ -125,7 +135,7 @@ class Reader(unittest.TestCase):
             self.assertFalse(tail.done())
             try:
                 for _ in range(2):
-                    self.assertEqual(stop(ID, ID, self.controller), 137)
+                    self.assertEqual(stop(ID, ID, self.controller, self.journal), 137)
                 self.assertEqual(tail.result(timeout=10), "done\n")
             finally:
                 self.backend.release.set()
@@ -137,11 +147,28 @@ class Reader(unittest.TestCase):
     def test_unconfirmed_stop(self):
         self.start("unknown")
         with self.assertRaisesRegex(exception.ConnectionError, "no confirmation"):
-            stop(ID, ID, self.controller)
+            stop(ID, ID, self.controller, self.journal)
         self.assertEqual(self.backend.calls.count("terminate"), 1)
         self.assertEqual(self.backend.calls.count("run"), 1)
         self.backend.release.set()
         self.assertTrue(self.backend.done.wait(10))
+
+    def test_restart_during_unconfirmed_stop(self):
+        command = self.start("unknown")
+        with self.assertRaises(exception.ConnectionError):
+            stop(ID, ID, self.controller, self.journal)
+        restarted = wire.Remote(self.backend.send)
+        with self.assertRaisesRegex(ValueError, "stale"):
+            stop("replacement", ID, restarted, self.journal)
+        self.assertIsNone(stop(ID, ID, restarted, self.journal))
+        self.backend.status = 0
+        self.assertEqual(stop(ID, ID, restarted, self.journal), 0)
+        self.backend.release.set()
+        self.assertTrue(self.backend.done.wait(10))
+        self.assertEqual(command.wait(), 137)
+        self.assertEqual(self.backend.calls.count("terminate"), 1)
+        self.assertEqual(self.backend.calls.count("run"), 1)
+        print("restart: one stop, pending then machine 0, command 137")
 
     def test_lost_output(self):
         command = self.start("disconnect")
@@ -151,7 +178,7 @@ class Reader(unittest.TestCase):
             command.wait()
         self.assertIsNone(Sandbox.from_id(ID, client=self.controller).poll())
         self.assertEqual(self.backend.calls.count("run"), 1)
-        self.assertEqual(stop(ID, ID, self.controller), 137)
+        self.assertEqual(stop(ID, ID, self.controller, self.journal), 137)
         print("lost output: command outcome unknown, original ID checked, no rerun")
 
 
