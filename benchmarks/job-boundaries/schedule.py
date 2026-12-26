@@ -1,12 +1,15 @@
 """An application queue, and a separate deterministic two-process fault test."""
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import ExitStack, closing, contextmanager
 import json
+import os
 from multiprocessing import get_context
 from pathlib import Path
 import socket
 import sqlite3
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from threading import Barrier
 import time
@@ -28,7 +31,7 @@ def responses(channel):
 
 
 class Queue:
-    """A single dispatcher. Ask for work only when a slot becomes free."""
+    """One dispatcher checks available capacity before handing out a job."""
 
     def __init__(self, limit):
         self.nightly = deque(range(500))
@@ -36,12 +39,52 @@ class Queue:
         self.limit = limit
         self.streak = 0
 
-    def take(self):
-        if self.fixes and (not self.nightly or self.limit is None or self.streak < self.limit):
+    def take(self, *, free=1, reserved=0, fix_size=1):
+        # One-vCPU nightly jobs. The caller accounts for pending and active attempts.
+        if free < 0 or reserved < 0 or fix_size < 1:
+            raise ValueError("invalid capacity")
+        nightly_allowed = self.nightly and free > reserved
+        if self.fixes and (not nightly_allowed or self.limit is None or self.streak < self.limit):
+            if free < fix_size:
+                return None  # Allow capacity to accumulate for the head of the queue.
             self.streak += 1
             return self.fixes.popleft()
-        self.streak = 0
-        return self.nightly.popleft() if self.nightly else None
+        if nightly_allowed:
+            self.streak = 0
+            return self.nightly.popleft()
+        return None
+
+
+def nightly_task(channel):
+    with channel:
+        channel.send(("ready", os.getpid()))
+        if not channel.poll(20) or channel.recv() != "finish":
+            raise RuntimeError("nightly controller missing")
+        channel.send(("done", os.getpid()))
+
+
+@contextmanager
+def running_task():
+    ctx = get_context("spawn")
+    controller, child = ctx.Pipe()
+    task = ctx.Process(target=nightly_task, args=(child,))
+    with controller, child:
+        task.start()
+        try:
+            if not controller.poll(10) or controller.recv() != ("ready", task.pid):
+                raise RuntimeError("nightly failed to start")
+            yield task
+            controller.send("finish")
+            if not controller.poll(5) or controller.recv() != ("done", task.pid):
+                raise RuntimeError("nightly was interrupted")
+            task.join(5)
+            if task.exitcode != 0:
+                raise RuntimeError("nightly failed")
+        finally:
+            if task.is_alive():
+                task.terminate()
+                task.join(3)
+            task.close()
 
 
 def reserve(path, slot, completed, gate=None):
@@ -157,6 +200,43 @@ class Jobs(unittest.TestCase):
         running.remove("fix")
         dispatch()
         self.assertEqual(started, ["fix", 0])
+
+    def test_headroom(self):
+        # With one vCPU left the fix waits. A smaller batch cannot use the last unit.
+        packed = Queue(3)
+        packed.fixes.append("fix")
+        self.assertIsNone(packed.take(free=1, fix_size=2))
+        self.assertEqual((len(packed.nightly), list(packed.fixes)), (500, ["fix"]))
+        self.assertEqual(packed.take(free=2, fix_size=2), "fix")
+
+        # A nightly turn can only consume unreserved capacity.
+        fair = Queue(3)
+        fair.fixes.extend(["a", "b", "c", "d", "e"])
+        for fix in ("a", "b", "c", "d"):
+            self.assertEqual(fair.take(free=2, reserved=2, fix_size=2), fix)
+        self.assertEqual(fair.take(free=3, reserved=2, fix_size=2), 0)
+        self.assertEqual(fair.take(free=2, reserved=2, fix_size=2), "e")
+
+        # With headroom, both existing processes finish under their original PIDs.
+        queue = Queue(3)
+        with ExitStack() as stack:
+            jobs = [stack.enter_context(running_task()) for _ in range(2)]
+            active = {job.pid: 1 for job in jobs}
+            budget, reserve, size = 4, 2, 2
+            free = budget - sum(active.values())
+            self.assertEqual(free, 2)
+            self.assertIsNone(queue.take(free=free, reserved=reserve, fix_size=size))
+            queue.fixes.append("fix")
+            self.assertEqual(queue.take(free=free, reserved=reserve, fix_size=size), "fix")
+            self.assertEqual(len(queue.nightly), 500)
+            self.assertIsNone(queue.take(free=free-size, reserved=reserve, fix_size=size))
+            output = subprocess.run([sys.executable, "-I", "-c", "print(6 * 7)"],
+                                    timeout=5, capture_output=True, check=True, text=True)
+            self.assertEqual(output.stdout, "42\n")
+            self.assertTrue(all(job.is_alive() and job.pid in active for job in jobs))
+        self.assertEqual(queue.take(free=budget, reserved=reserve, fix_size=size), 0)
+        self.assertEqual(len(queue.nightly), 499)
+        print("fix 42 before 500 queued, two nightly PIDs completed normally, next nightly 0")
 
     def test_delay(self):
         local, remote = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)

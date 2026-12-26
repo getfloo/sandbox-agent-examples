@@ -388,6 +388,75 @@ class Results(unittest.TestCase):
                     self.assertFalse(lost.exists())
                 print("partial withheld, retry 1, original 2, branch 3, stale retry refused")
 
+    def test_two_writers(self):
+        def state(db):
+            return db.execute("SELECT n, label FROM t CROSS JOIN payload").fetchone()
+
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            source, saved = root / "live.db", root / "saved.db"
+            with (closing(sqlite3.connect(source)) as live,
+                  closing(sqlite3.connect(source)) as pinned,
+                  closing(sqlite3.connect(source)) as late):
+                self.assertEqual(live.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+                live.executescript("""
+                    CREATE TABLE t(n INTEGER);
+                    INSERT INTO t VALUES (1);
+                    CREATE TABLE payload(label TEXT, data BLOB);
+                    INSERT INTO payload VALUES ('blue', zeroblob(262144));
+                """)
+                # Both transactions begin before the commit. Only one has read data.
+                late.execute("BEGIN DEFERRED")
+                pinned.execute("BEGIN DEFERRED")
+                self.assertEqual(state(pinned), (1, "blue"))
+                committed = False
+
+                def advance(status, remaining, total):
+                    nonlocal committed
+                    if not committed:
+                        self.assertTrue(0 < remaining < total)
+                        self.assertFalse(saved.exists())
+                        with live:
+                            live.execute("UPDATE t SET n=2")
+                            live.execute("UPDATE payload SET label='gold'")
+                        committed = True
+
+                copy_revision(pinned, saved, 1, advance)
+                self.assertTrue(committed)
+                self.assertEqual(state(pinned), (1, "blue"))
+                self.assertEqual(state(late), (2, "gold"))
+                with self.assertRaisesRegex(ValueError, "unavailable"):
+                    copy_revision(late, root / "stale.db", 1)
+                self.assertFalse((root / "stale.db").exists())
+
+            digest = sha256(saved.read_bytes()).digest()
+            both_writing = Barrier(2)
+
+            def edit(folder, number, label):
+                restore_saved(saved, folder, 1, digest)
+                path = folder / "work.db"
+                with closing(sqlite3.connect(path)) as branch, branch:
+                    self.assertEqual(state(branch), (1, "blue"))
+                    branch.execute("BEGIN IMMEDIATE")
+                    branch.execute("UPDATE t SET n=?", (number,))
+                    branch.execute("UPDATE payload SET label=?", (label,))
+                    both_writing.wait(timeout=5)  # Both copies hold write transactions.
+                    self.assertEqual(state(branch), (number, label))
+                return path
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                a = pool.submit(edit, root / "agent-a", 3, "green")
+                b = pool.submit(edit, root / "agent-b", 4, "red")
+                left, right = a.result(), b.result()
+            self.assertFalse(left.samefile(right))
+            for path, expected in ((saved, (1, "blue")), (source, (2, "gold")),
+                                   (left, (3, "green")), (right, (4, "red"))):
+                with closing(sqlite3.connect(path)) as db:
+                    self.assertEqual(state(db), expected)
+                    self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+            self.assertEqual(sha256(saved.read_bytes()).digest(), digest)
+            print("pinned 1 blue, first read after commit 2 gold, branches 3 green and 4 red")
+
     def test_saved_revision(self):
         with TemporaryDirectory() as d:
             root = Path(d)
