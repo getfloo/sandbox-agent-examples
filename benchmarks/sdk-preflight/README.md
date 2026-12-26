@@ -236,14 +236,14 @@ uv run --no-project --python 3.12 benchmarks/sdk-preflight/episodes.py
 
 The [routing check](episodes.py) loads `agentenv-floo==0.0.1` with its required `floo-sandbox==0.2.0` for local inspection only. Expect `FlooProvider` to reject a mismatched agent image digest and an in-place reset. AgentEnv's `LocalSandboxProvider` requests a replacement task container from the pinned image. The mock VM records the commands without executing them.
 
-To check the file layout separately, use Docker with a local Linux engine. Download the pinned Python image once if missing.
+For the separate reset test, use a local Linux Docker engine on macOS or Linux with the pinned Python image already present.
 
 ```bash
 ref=python@sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3
-docker image inspect "$ref" >/dev/null 2>&1 || docker pull "$ref"
+docker image inspect "$ref" >/dev/null
 uv run --no-project --python 3.12 benchmarks/sdk-preflight/episodes.py --containers
 ```
 
-Expect two fresh directories and the same preinstalled pip version. Each network-disabled container creates the same marker exclusively on its own temporary filesystem. This checks local Docker behavior only. It does not run a deployed AgentEnv service or a hosted Agent Computer.
+Expect one offline install and exits 31 then 0. A setup container installs a synthetic wheel once. Two fresh task containers mount those dependencies read-only, check the module digest, compute 42 and create the same answer path exclusively. The first exits with a deliberate error after writing. The second would fail if that answer survived. All three containers run with networking disabled. This checks local Docker behavior only. It does not run a deployed AgentEnv service or a hosted Agent Computer.
 
 Agent prompt: Run both local checks. Identify the ID that should survive a repair, which state must be fresh for each episode and which process owns cleanup.
