@@ -3,6 +3,8 @@
 # dependencies = ["floo-sandbox==0.7.0"]
 # ///
 """Check a harness against the released client without a Floo account."""
+from multiprocessing import get_context
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
@@ -42,10 +44,10 @@ def repair(saved_id):
 class Transport:
     """Synthetic server state. Only the two fixed Python snippets can run."""
 
-    def __init__(self, case):
+    def __init__(self, root, case):
         self.case = case
         self.calls = []
-        self.source = None
+        self.source = root / "test_total.py"
 
     def reply(self, kept, path, body, headers, **kwargs):
         name = path.rsplit("/", 1)[-1]
@@ -67,14 +69,16 @@ class Transport:
             check(fields["path"] == PATH, "wrong path")
             if name == "write":
                 check(data in (BEFORE.encode(), AFTER.encode()), "unexpected program")
-                self.source = data
+                self.source.write_bytes(data)
                 return {}, b""
-            data = b"newer edit" if self.case == "source changed" else self.source
+            data = self.source.read_bytes()
             return {"whole": len(data)}, data
         if name == "run":
             check(fields["args"] == ["python3", PATH] and fields["timeout"] == 10, "wrong command")
+            program = self.source.read_bytes()
+            check(program in (BEFORE.encode(), AFTER.encode()), "unrecognized source")
             with tempfile.TemporaryDirectory() as cwd:
-                p = subprocess.run([sys.executable, "-I", "-"], cwd=cwd, input=self.source,
+                p = subprocess.run([sys.executable, "-I", "-"], cwd=cwd, input=program,
                                    capture_output=True, env={}, timeout=5)
             chunks = [[1, len(p.stdout)]] if p.stdout else []
             return dict(process_id="step", chunks=chunks, ended=True, timed_out=False,
@@ -84,30 +88,54 @@ class Transport:
         raise AssertionError(name)
 
 
-def run(case):
-    server = Transport(case)
+def resume(root, case):
+    # A clean interpreter gets a local mock transport and the saved ID. No live handle.
+    server = Transport(root, case)
+    with patch("socket.socket.connect", side_effect=AssertionError("network disabled")), \
+            patch.object(carrier, "_asked", side_effect=server.reply):
+        try:
+            result = repair((root / "id").read_text())
+        except ValueError as error:
+            check(case != "pass" and str(error) == case, "unexpected refusal")
+        else:
+            check(case == "pass" and result == "12", "unexpected success")
+    tail = {"pass": ["read", "write", "run"], "finished": [], "source changed": ["read"]}
+    check(server.calls == ["session", "wait"] + tail[case], server.calls)
+
+
+def run(root, case):
+    server = Transport(root, case)
     with patch.object(carrier, "_asked", side_effect=server.reply):
         app = App.lookup("example", client=client())
         owned = Sandbox.create(app=app, timeout=600, cpu=1, memory=512)
         try:
             owned.filesystem.write_text(BEFORE, PATH)
             check(owned.exec("python3", PATH, timeout=10).wait() == 1, "expected a failing test")
-            result = repair(owned.object_id)
-        except ValueError as error:
-            check(case != "pass" and str(error) == case, "unexpected refusal")
-        else:
-            check(case == "pass" and result == "12", "unexpected success")
+            (root / "id").write_text(owned.object_id)
+            if case == "source changed":
+                server.source.write_text("newer edit")
+            child = get_context("spawn").Process(target=resume, args=(root, case))
+            child.start()
+            try:
+                child.join(timeout=20)
+                check(child.exitcode == 0, "reconnect failed")
+            finally:
+                if child.is_alive():
+                    child.terminate()
+                    child.join(timeout=5)
+            expected = {"pass": AFTER, "source changed": "newer edit", "finished": BEFORE}
+            check(server.source.read_text() == expected[case], "unexpected saved bytes")
         finally:
             owned.terminate()
-    tail = {"pass": ["read", "write", "run"], "finished": [], "source changed": ["read"]}
-    expected = ["app", "create", "session", "write", "run", "session", "wait"]
-    check(server.calls == expected + tail[case] + ["terminate"], server.calls)
+    check(server.calls == ["app", "create", "session", "write", "run", "terminate"], server.calls)
 
 
 if __name__ == "__main__":
     check(version("floo-sandbox") == "0.7.0", "use the pinned SDK")
     with patch("socket.socket.connect", side_effect=AssertionError("network disabled")):
         for scenario in ("pass", "source changed", "finished"):
-            run(scenario)
+            with tempfile.TemporaryDirectory() as tmp:
+                run(Path(tmp), scenario)
     print("exit 1 -> reconnect -> exit 0, total 12")
+    print("new interpreter, saved file verified, one owner cleanup per case")
     print("changed source and finished workspace refused, no replacement created")

@@ -32,3 +32,17 @@ For a provider comparison, keep the route, build, quote, initial sign-in state, 
 The replay measures a local check of rendered content. Hosted startup, network time, real identity checks and browser paint timings are outside its scope.
 
 Agent prompt: Run the check. Give the removed reviewer the current quote inside a hidden element. Explain why the reviewer can see the right page and the handoff must still fail.
+
+## Reuse a loopback port and change access
+
+Run from the repository root with Python 3.12, Playwright 1.58.0 and its Chromium installed.
+
+```bash
+python3 -IB benchmarks/browser-evidence/preview/loopback.py
+```
+
+Three temporary servers take turns on one loopback port. Chromium sees HTTP 200 and `total 42` from all three. Compare the attempt and build digest with the expected pair. Only the third matches. The markers come from trusted test fixtures and cannot authenticate a server.
+
+A second port serves an admin report. Keep the browser context and its synthetic session handle open. Both handlers check the current role on each request. Expect frontend/admin status pairs `200/200`, `200/403`, then `401/401` after downgrade and sign-out. The test checks the exact response bodies, including denials. Access changes cannot erase an earlier response.
+
+Both listeners bind only to 127.0.0.1. This tests application behavior on a local machine. No public port, hosted access policy or cloud job is involved.
