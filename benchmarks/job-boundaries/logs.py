@@ -49,31 +49,53 @@ def stalled_collector():
         print("paused collector: write would block, drain restored progress")
 
 
-def drain(stream, target, ready):
+@dataclass(frozen=True)
+class Capture:
+    seen: int
+    retained: int
+    digest: bytes
+
+    @property
+    def dropped(self):
+        return self.seen - self.retained
+
+
+def drain(stream, target, ready, limit):
+    seen = 0
     digest = sha256()
     with target.open("xb") as out:
         while data := stream.read(65536):
-            if out.tell() + len(data) > BLOCKS * SIZE:
-                raise RuntimeError("log exceeds budget")
-            out.write(data)
+            # This bounded producer has a known size. Keep draining after the file fills.
+            seen += len(data)
+            if seen > BLOCKS * SIZE:
+                raise RuntimeError("unexpected producer size")
+            out.write(data[:limit - out.tell()])
             digest.update(data)
             if out.tell() == 4 * SIZE:
                 out.flush()
                 ready.set()
-    if target.stat().st_size != BLOCKS * SIZE:
+    if seen != BLOCKS * SIZE or target.stat().st_size != min(seen, limit):
         raise RuntimeError("short capture")
-    return digest.digest()
+    return Capture(seen, target.stat().st_size, digest.digest())
 
 
-def verify(path, tag):
+def expected_digest(tag, size=BLOCKS * SIZE):
     expected = sha256()
-    actual = sha256()
     for i in range(BLOCKS):
-        expected.update(bytes([tag, i]) * (SIZE // 2))
+        take = min(SIZE, size)
+        if not take:
+            break
+        expected.update((bytes([tag, i]) * (SIZE // 2))[:take])
+        size -= take
+    return expected.digest()
+
+
+def verify(path, tag, size=BLOCKS * SIZE):
+    actual = sha256()
     with path.open("rb") as file:
         while chunk := file.read(65536):
             actual.update(chunk)
-    return path.stat().st_size == BLOCKS * SIZE and actual.digest() == expected.digest()
+    return path.stat().st_size == size and actual.digest() == expected_digest(tag, size)
 
 
 @dataclass(frozen=True)
@@ -99,8 +121,7 @@ def resume(target, prefix, cursor, sealed_digest):
     return data
 
 
-stalled_collector()
-with TemporaryDirectory() as tmp:
+def exercise(tmp, limits):
     targets = [Path(tmp) / name for name in ("stdout", "stderr")]
     checkpoints = []
     events = [Event(), Event()]
@@ -108,8 +129,9 @@ with TemporaryDirectory() as tmp:
         [sys.executable, "-I", "-c", producer], stdin=subprocess.PIPE,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE
     ) as task:
-        readers = [pool.submit(drain, stream, target, event)
-                   for stream, target, event in zip([task.stdout, task.stderr], targets, events)]
+        readers = [pool.submit(drain, stream, target, event, limit)
+                   for stream, target, event, limit in zip(
+                       [task.stdout, task.stderr], targets, events, limits, strict=True)]
         try:
             for target, event, offset in zip(targets, events, (65537, 73729)):
                 if not event.wait(5):
@@ -122,15 +144,34 @@ with TemporaryDirectory() as tmp:
             # No viewer reads either log again until the producer exits.
             task.stdin.write(b"+")
             task.stdin.close()
-            if task.wait(timeout=15):
+            status = task.wait(timeout=15)
+            if status:
                 raise RuntimeError("producer failed")
-            seals = [reader.result(timeout=5) for reader in readers]
+            captures = [reader.result(timeout=5) for reader in readers]
         finally:
             if task.poll() is None:
                 task.kill()
     for i, (target, (prefix, cursor)) in enumerate(zip(targets, checkpoints), 1):
         # The collector seals the completed stream before a viewer reopens its path.
-        sealed = seals[i - 1]
+        report = captures[i - 1]
+        sealed = report.digest
+        if sealed != expected_digest(i) or report.retained != limits[i - 1]:
+            raise RuntimeError("collector saw unexpected bytes")
+        if not verify(target, i, report.retained):
+            raise RuntimeError("retained prefix changed")
+        print(target.name, "exit", status, "seen", report.seen,
+              "retained", report.retained, "dropped", report.dropped)
+        if report.dropped:
+            # Even with a zero exit and the full input digest, a prefix is incomplete.
+            try:
+                resume(target, prefix, cursor, sealed)
+            except ValueError as error:
+                if str(error) != "incomplete or replaced stream":
+                    raise
+            else:
+                raise RuntimeError("accepted a truncated log")
+            print(target.name, "truncated, complete download refused")
+            continue
         other = "stderr" if target.name == "stdout" else "stdout"
         for wrong in (replace(cursor, attempt="compile-6"), replace(cursor, stream=other),
                       replace(cursor, offset=cursor.offset + 1), replace(cursor, digest=b"wrong")):
@@ -157,3 +198,13 @@ with TemporaryDirectory() as tmp:
                 continue
             raise RuntimeError("accepted a replaced stream")
         print(target.name, "wrong checkpoint, changed suffix and missing byte rejected")
+
+
+if __name__ == "__main__":
+    stalled_collector()
+    full = BLOCKS * SIZE
+    # The shorter allowance splits a chunk. Either independent pipe can fill.
+    cap = 1024 * 1024 + 17
+    for limits in ((full, full), (full, cap), (cap, full)):
+        with TemporaryDirectory() as tmp:
+            exercise(tmp, limits)

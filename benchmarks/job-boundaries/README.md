@@ -48,11 +48,21 @@ The offline test page uses 8 by 16 pixel cells and captures a resize to 1056 by 
 python3 benchmarks/job-boundaries/logs.py
 ```
 
-Run on macOS or Linux. First a nonblocking write to an undrained local pipe reports that it would block. Draining the pipe restores progress. Pipe capacity here depends on the OS.
+Run on macOS or Linux with Python 3.10+. First a nonblocking write to an undrained local pipe reports that it would block. Draining the pipe restores progress. Pipe capacity here depends on the OS.
 
 A synthetic producer waits for the viewer to checkpoint 65,537 stdout bytes and 73,729 stderr bytes. The viewer closes both files. Two collectors keep draining the pipes to bounded files until the producer exits.
 
-Reopen the saved files using the attempt ID, stream name, byte offset and prefix digest. Expect 4,194,304 verified bytes per stream. Each collector stores a digest of the complete stream separately. After log rotation, the same name, length and prefix can hide a changed final byte. Both streams must reject this case, a wrong checkpoint and a missing byte. This example keeps the collectors and their files alive. It cannot recover bytes they never read.
+Reopen the saved files using the attempt ID, stream name, byte offset and prefix digest. The first run keeps all 4,194,304 bytes per stream. Each collector stores a digest of the complete stream separately. After log rotation, the same name, length and prefix can hide a changed final byte. Both streams must reject this case, a wrong checkpoint and a missing byte. This example keeps the collectors and their files alive. It cannot recover bytes they never read.
+
+Two more runs cap stderr and stdout in turn at 1,048,593 bytes, partway through a chunk. Once that file fills, its collector keeps reading and hashes the rest. The other file stays complete. The viewer takes no more bytes until the producer exits. Expect this line for the capped stderr run and the equivalent for stdout.
+
+```text
+stderr exit 0 seen 4194304 retained 1048593 dropped 3145711
+```
+
+The retained prefix must match exactly. The replay refuses a complete download even when the process exits successfully. Use this policy only when losing diagnostics is acceptable. If the whole log is required, reserve enough durable capacity or stop and report incomplete output.
+
+Run the [client check](#does-closing-stdout-stop-a-test) separately. The local collectors sit next to the synthetic producer. A file cap does not bound memory in a remote SDK. Neither test measures hosted progress or compiler speed.
 
 ## Can I retain a signed report and fork SQLite safely?
 
@@ -190,8 +200,9 @@ Changing 42 to 43 leaves the byte count unchanged and fails verification. A miss
 uv run --no-project --python 3.12 benchmarks/job-boundaries/stream.py
 ```
 
-The [Python 0.7.0 client check](stream.py) uses a scripted transport. Expect ten tests to pass.
+The [Python 0.7.0 client check](stream.py) uses a scripted transport. Expect eleven tests to pass.
 
+- With `text=False`, the SDK receives 64 chunks of 65,536 bytes on each stream before either reader starts. Both digests match after `wait()`. To run only this check, append `Reader.test_unread_pipes` to the command. The sender is simulated. The client uses the published package.
 - After the first line, a slow viewer leaves another 1,310,720 bytes readable in the client.
 - Closing stdout leaves the command running. The controller rejects a stale ID and requests termination while another reader waits. A second stop checks the same ID after a lost reply. This serialized example sends one termination request.
 - An unconfirmed stop stays unresolved. Persist the stop request before sending it. A crash between recording and sending needs investigation.
