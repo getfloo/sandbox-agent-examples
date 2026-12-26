@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")"
 case "${1:-all}" in
-  memory) set -- Workload.test_short_job Workload.test_overlapping_children ;;
+  memory) set -- Workload.test_short_job Workload.test_overlapping_children Workload.test_attempt ;;
   symbols) set -- Workload.test_symbols ;;
   core) set -- Workload.test_symbols Workload.test_core ;;
   all) set -- ;;
