@@ -4,6 +4,7 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import platform
+import select
 import shutil
 import signal
 import subprocess
@@ -73,11 +74,119 @@ def batch(seconds):
     return (held * Decimal("0.045") + Decimal("60") * Decimal("0.015")) * 1000 / 3600
 
 
+def build_note(path):
+    # Compare the entire GNU build-ID note in each of these synthetic ELF files.
+    with TemporaryDirectory() as d:
+        note = Path(d) / "note"
+        run("objcopy", "-O", "binary", "-j", ".note.gnu.build-id", path, note, cwd=path.parent)
+        data = note.read_bytes()
+        if not data:
+            raise ValueError("missing build ID")
+        return data
+
+
+def symbols(binary):
+    debug = binary.with_suffix(".debug")
+    run("objcopy", "--only-keep-debug", binary, debug, cwd=binary.parent)
+    return debug
+
+
+def verify_pair(folder, expected):
+    binary, debug = folder / "fixture", folder / "fixture.debug"
+    if build_note(binary) != expected[0] or build_note(debug) != expected[0]:
+        raise ValueError("build ID mismatch")
+    if (digest(binary), digest(debug)) != expected[1:]:
+        raise ValueError("changed bytes")
+
+
+def measure_group(binary, count):
+    # Each child holds a private allocation until all samples have been collected.
+    children = []
+    try:
+        for _ in range(count):
+            child = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            children.append(child)
+        peaks = []
+        for child in children:
+            if not select.select([child.stdout], [], [], 5)[0]:
+                raise TimeoutError("child did not report ready")
+            peaks.append(int(child.stdout.readline()))
+        samples = []
+        for child in children:
+            rows = Path(f"/proc/{child.pid}/smaps_rollup").read_text().splitlines()
+            [pss] = [int(row.split()[1]) for row in rows if row.startswith("Pss:")]
+            samples.append(pss)
+        for child in children:
+            child.communicate(b"x", timeout=5)
+            if child.returncode != 42:
+                raise RuntimeError("child did not finish correctly")
+        print(f"{count} active, individual peak RSS KiB={peaks}, sampled PSS KiB={samples}, sum={sum(samples)}")
+        return max(peaks), sum(samples)
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+            child.wait()
+            child.stdin.close()
+            child.stdout.close()
+
+
 class Workload(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+
+    def test_symbols(self):
+        # Same filenames on both attempts. Trust the receipt from the original build.
+        saved, retry = self.root / "saved", self.root / "retry"
+        saved.mkdir()
+        retry.mkdir()
+        original = build(saved, "int main(void){ return 42; }", "fixture", "-Wl,--build-id")
+        debug = symbols(original)
+        recorded = (build_note(original), digest(original), digest(debug))
+        verify_pair(saved, recorded)
+        other = build(retry, "int main(void){ return 43; }", "fixture", "-Wl,--build-id")
+        other_debug = symbols(other)
+        with self.assertRaisesRegex(ValueError, "build ID"):
+            verify_pair(retry, recorded)
+        shutil.copyfile(original, other)
+        with self.assertRaisesRegex(ValueError, "build ID"):
+            verify_pair(retry, recorded)
+        shutil.copyfile(debug, other_debug)
+        verify_pair(retry, recorded)
+        # A changed file can still carry the old build ID.
+        with other_debug.open("ab") as f:
+            f.write(b"changed")
+        self.assertEqual(build_note(other_debug), recorded[0])
+        with self.assertRaisesRegex(ValueError, "changed bytes"):
+            verify_pair(retry, recorded)
+        print("original accepted, rebuilt pair, mixed symbols and changed bytes rejected")
+
+    def test_overlapping_children(self):
+        binary = build(self.root, r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/resource.h>
+int main(void) {
+    size_t bytes = 24 * 1024 * 1024;
+    volatile char *buf = malloc(bytes);
+    if (!buf) return 1;
+    for (size_t i = 0; i < bytes; i += 4096) buf[i] = 1;
+    struct rusage usage;
+    if (getrusage(RUSAGE_SELF, &usage)) return 2;
+    printf("%ld\n", usage.ru_maxrss);
+    fflush(stdout);
+    if (getchar() != 'x') return 3;
+    return 41 + buf[0];
+}
+""", "hold")
+        budget = 36 * 1024  # Illustrative allowance for children only, in KiB.
+        serial = [measure_group(binary, 1) for _ in range(2)]
+        peak, together = measure_group(binary, 2)
+        self.assertLess(max([peak] + [max(pair) for pair in serial]), budget)
+        self.assertGreater(together, budget)
+        self.assertGreater(together, max(total for _, total in serial))
 
     def test_core(self):
         self.assertEqual(os.confstr("CS_GNU_LIBC_VERSION"), "glibc 2.36")
@@ -95,22 +204,25 @@ int main(void) {
     if (setrlimit(RLIMIT_CORE, &r)) return 2;
     abort();
 }
-""", "fixture")
+""", "fixture", "-Wl,--build-id")
+        debug = symbols(binary)
+        recorded = (build_note(binary), digest(binary), digest(debug))
         task = subprocess.run([binary], cwd=job, env={}, timeout=5)
         self.assertEqual(task.returncode, -signal.SIGABRT)
         core = job / "core"
         self.assertTrue(0 < core.stat().st_size < 8 * 1024**2)
         saved = self.root / "report"
         saved.mkdir()
-        items = [binary, core, job / "fixture.c"]
+        items = [binary, debug, core, job / "fixture.c"]
         hashes = {p.name: digest(p) for p in items}
         for p in items:
             shutil.copyfile(p, saved / p.name)
         shutil.rmtree(job)
         self.assertEqual(hashes, {p.name: digest(p) for p in saved.iterdir()})
+        verify_pair(saved, recorded)
         self.assertIn("CORE (Core file)", run("readelf", "-h", "core", cwd=saved))
         self.assertIn("NT_PRSTATUS", run("readelf", "-n", "core", cwd=saved))
-        print(platform.machine(), "glibc 2.36, SIGABRT, ELF notes and three digests verified")
+        print(platform.machine(), "glibc 2.36, SIGABRT, ELF notes, build ID and four digests verified")
 
     def test_native(self):
         # Immutable by convention for these trusted local processes.

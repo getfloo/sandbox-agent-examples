@@ -52,13 +52,25 @@ docker pull python@sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324
 docker run --rm --pull=never --network none --read-only --user 65534:65534 --tmpfs /tmp:rw,exec,size=128m,mode=1777 -i python@sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3 python -IB - < benchmarks/workload-fit/linux.py
 ```
 
-The [Linux checks](linux.py) exercise four cases.
+The [Linux checks](linux.py) exercise six cases.
 
 1. A small C launcher calls [wait4](https://man7.org/linux/man-pages/man2/wait4.2.html) for each single-process test. A touches 4 MiB and sleeps. B touches 48 MiB and computes for three seconds. Both return 42. Read the measured user and system seconds and peak resident KiB. A synthetic score improvement from 91 to 92 fails a 32 MiB budget. Exact peaks vary. These numbers exclude the rest of the VM.
 2. A separate calculation models 1,000 attached 120-second jobs with 512 MiB and a 0.25 vCPU floor. At [Floo rates](https://getfloo.com/docs/guides/sandbox-sizes#pricing) of 0.045 credits per vCPU-hour and 0.015 per GiB-hour, constant 25% uses 0.625 credits. Thirty full seconds followed by 90 idle seconds use 0.90625 if the floor applies in each second. This model excludes extra time, retries, worker, storage, transfers and plan minimums. It does not read usage records.
 3. Ten temporary directories start with copies of one compiled library. Replacing one leaves the original and nine copies unchanged. Editing source without rebuilding still returns 42. Recompiling changes the executable digest and returns 43. All directories share a local user, so this tests file selection only.
-4. On glibc 2.36 a tiny program calls abort with an empty environment. It sets its own soft core limit within the hard limit. The test requires a plain local core filename with no PID suffix and checks those conditions before running the program. It copies the core, source and debug executable into a separate temporary directory and removes the job. It checks all three digests, ELF type and process notes before removing the report too. If the host routes cores elsewhere, skip this case by appending `Workload.test_short_job Workload.test_native Workload.test_billing_model` after the command's `python -IB -` and before redirection. Leave host settings alone.
+4. On glibc 2.36 a tiny program calls abort with an empty environment. It sets its own soft core limit within the hard limit. The test requires a plain local core filename with no PID suffix and checks those conditions before running the program. It copies the core, source, executable and separate symbols into a separate temporary directory and removes the job. It checks all four digests, the GNU build-ID notes, ELF type and process notes before removing the report too. If the host routes cores elsewhere, skip this case by appending `Workload.test_short_job Workload.test_native Workload.test_billing_model` after the command's `python -IB -` and before redirection. Leave host settings alone.
+5. A second build has the same filenames but different code. Reject that pair and a mix of the first executable and the second symbol file. Appending bytes leaves the original build ID intact but fails the digest check. Keep the original receipt outside the build directory.
+6. Each child holds 24 MiB of private pages until sampled. With one child at a time the sample fits a 36 MiB allowance. With two active, the sum of proportional set size (PSS) samples exceeds the allowance, even though each individual peak RSS sample fits. This sample excludes the launcher and other processes and is not a VM high-water mark.
 
-Expect four passes on a compatible Linux engine. An unavailable core is a failed prerequisite for the crash check. No hosted image, CPU accounting, Android emulator or provider dump policy is tested. Use synthetic processes only. Real core files can contain credentials and private data.
+Run selected checks with Bash and the same cached image on a local Docker engine using a Unix socket:
+
+```bash
+bash benchmarks/workload-fit/run-linux.sh memory
+bash benchmarks/workload-fit/run-linux.sh symbols
+bash benchmarks/workload-fit/run-linux.sh core
+```
+
+The memory check requires readable `/proc/PID/smaps_rollup` for the fixture children. The symbols check needs no crash. The core check includes the symbols test and requires a compatible core filename as above.
+
+Expect six passes for the full suite on a compatible Linux engine. An unavailable core is a failed prerequisite for the crash check. No hosted image, CPU accounting, Android emulator or provider dump policy is tested. Use synthetic processes only. Real core files can contain credentials and private data.
 
 Agent prompt: Run the local checks. Explain which rows need a human decision, which binary ran, and why a process peak cannot set the entire VM size.
