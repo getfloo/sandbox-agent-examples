@@ -124,7 +124,7 @@ Agent prompt: Which evidence distinguishes an installation failure from an asser
 
 ## Can Node stop a test and keep a preview open?
 
-From the repository root with Bash, npm and Node 22.19 or newer, run the three local checks.
+From the repository root with Bash, npm and Node 22.19 or newer, run the 13 local checks.
 
 ```bash
 bash benchmarks/job-boundaries/stop.sh
@@ -132,7 +132,7 @@ bash benchmarks/job-boundaries/stop.sh
 
 Setup installs `floo-sandbox@0.9.2` in a temporary directory. The fixture replaces fetch before creating the client. It supplies scripted replies for two commands on one Agent Computer.
 
-The reader sees `ready`. Calling `await run.kill()` targets the test only. The preview returns 0 in every case. The test outcome comes from `await run.wait()`.
+In the first three checks the reader sees `ready`. Calling `await run.kill()` targets the test only. The preview returns 0 in every case. The test outcome comes from `await run.wait()`.
 
 | Reply | Test outcome |
 |---|---|
@@ -141,6 +141,12 @@ The reader sees `ready`. Calling `await run.kill()` targets the test only. The p
 | The output reply cannot supply an exit status | `NotFoundError` |
 
 Keep the command handle in the trusted controller. These tests verify client requests and exit handling only. They cannot measure hosted cancellation time, check descendant cleanup or verify a live preview.
+
+### What if the app restarts without the command handle?
+
+The other ten checks start with a fresh client and a trusted app record. A matching receipt from the grader binds the owner, machine, attempt, revision, command exit and digest. For an active workspace the client reads `/work/trial-7.txt` and verifies the bytes. A machine exit of zero still needs an archive. An accepted external copy works with no workspace requests.
+
+Changing 42 to 43 leaves the byte count unchanged and fails verification. A missing receipt stays pending. The code issues no run, kill or terminate request on recovery. The synthetic records stand in for durable app state. Authenticate the caller and load the current record server-side.
 
 ## Does closing stdout stop a test?
 

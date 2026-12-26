@@ -56,3 +56,17 @@ uv run --no-project --python 3.12 --with jupyter-client==8.10.0 --with ipykernel
 After shutdown the grader gets 3/4 at threshold 0 and 4/4 at threshold -1 on the same trace. These are two grading rules on toy data. The second score is not model improvement. Changed bytes, a different rule or input digest and repeated IDs fail validation. The local processes share a user and are unsuitable for untrusted code.
 
 Agent prompt: Run the shortlist first. Show which state survived, when a new login is necessary and why a lost client response cannot authorize another write.
+
+## Can a worker open a new child after a VM detaches?
+
+Use uv from the repository root. Setup can download the pinned Python client.
+
+```bash
+uv run --no-project --python 3.12 benchmarks/worker-recovery/children.py
+```
+
+Expect six checks. The client distinguishes an omitted timeout, explicit `None` and 600 seconds. It sends requests for 2 vCPUs and 8 GiB without choosing the final VM size. Confirm the [size mapping](https://getfloo.com/docs/guides/sandbox-sizes#size-a-sandbox) before budgeting concurrent work.
+
+The local controller reserves one of 16 places before creating each child. One pending create and 15 open children fill it. A verified copy of 42 followed by confirmed termination frees a place. Changed bytes fail verification. Losing the cleanup reply keeps the place reserved even when the copy succeeded.
+
+The transport supplies synthetic replies. The controller keeps its ledger and archive in memory for this test. Persist both outside the worker in a real app. The example cannot observe hosted admission, attachment or charges.

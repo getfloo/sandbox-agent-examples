@@ -1,6 +1,7 @@
 // Test the public Node command handle. Every service response is synthetic.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { FlooClient, NotFoundError } from "floo-sandbox";
 
@@ -60,6 +61,73 @@ for (const scenario of ["signal", "finished first", "lost output"]) {
       assert.ok(!calls.some(([op]) => op === "terminate"));
     } finally {
       for (const item of pending.values()) item.resolve(missing());
+      client.close();
+    }
+  });
+}
+
+// A replacement app process holds a trusted job record, never the old run handle.
+// Only a trusted grader can write the receipt. The workspace is untrusted.
+const record = Object.freeze({
+  owner: "alice", machine: "saved", attempt: "trial-7", revision: "rev-4",
+});
+const result = Buffer.from("42\n");
+const sha = bytes => createHash("sha256").update(bytes).digest("hex");
+const receipt = Object.freeze({ ...record, digest: sha(result), exit: 0 });
+
+async function recover(client, principal, job, accepted, archived) {
+  if (job.owner !== principal) throw new Error("wrong owner");
+  if (!accepted) return "pending";
+  if (Object.keys(job).some(k => job[k] !== accepted[k]) || accepted.exit !== 0)
+    throw new Error("wrong receipt");
+  let bytes = archived;
+  if (!bytes) {
+    const sb = await client.sandboxes.fromId(job.machine);
+    if (await sb.poll() !== null) return "need archive";
+    bytes = await sb.filesystem.readBytes("/work/" + job.attempt + ".txt");
+  }
+  if (sha(bytes) !== accepted.digest) throw new Error("bytes changed");
+  return Buffer.from(bytes).toString("utf8");
+}
+
+const cases = [
+  ["original bytes", {}, "42\n", ["session", "wait", "read"]],
+  ["no grade yet", { accepted: null }, "pending", []],
+  ["other user", { user: "bob" }, /wrong owner/, []],
+  ["old test", { accepted: { ...receipt, attempt: "trial-6" } }, /wrong receipt/, []],
+  ["wrong revision", { accepted: { ...receipt, revision: "rev-3" } }, /wrong receipt/, []],
+  ["failed command", { accepted: { ...receipt, exit: 1 } }, /wrong receipt/, []],
+  ["same length overwrite", { file: Buffer.from("43\n") }, /bytes changed/, ["session", "wait", "read"]],
+  ["machine ended", { exit: 0 }, "need archive", ["session", "wait"]],
+  ["saved outside", { archived: result }, "42\n", []],
+  ["bad archive", { archived: Buffer.from("43\n") }, /bytes changed/, []],
+];
+
+for (const [label, options, outcome, expected] of cases) {
+  test("restart: " + label, { timeout: 5000 }, async t => {
+    const { user = "alice", accepted = receipt, file = result, exit = null, archived } = options;
+    const calls = [];
+    t.mock.method(globalThis, "fetch", async (url, { body }) => {
+      const op = url.split("/").at(-1);
+      if (op === "direct") return reply({});
+      calls.push(op);
+      const args = JSON.parse(body.subarray(0, body.indexOf(10)).toString());
+      assert.equal(args.sandbox_id, record.machine);
+      if (op === "session") return reply({});
+      if (op === "wait") return reply({ exit_code: exit });
+      if (op === "read") {
+        assert.equal(args.path, "/work/trial-7.txt");
+        return reply({ whole: file.length }, file);
+      }
+      throw new Error("unexpected request: " + op);
+    });
+    const client = new FlooClient();
+    try {
+      const answer = recover(client, user, record, accepted, archived);
+      if (outcome instanceof RegExp) await assert.rejects(answer, outcome);
+      else assert.equal(await answer, outcome);
+      assert.deepEqual(calls, expected); // no exec, kill, or terminate
+    } finally {
       client.close();
     }
   });
