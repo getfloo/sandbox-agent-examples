@@ -16,13 +16,15 @@ A mock transport checks ports 3000 and 8000. The Python 0.7.0 client rejects dup
 
 ## Does a terminal receive Ctrl+C and does group termination reach every process?
 
-With Docker and a local Python 3.12 bookworm image:
+Use Docker with a local Python 3.12 bookworm image and a Linux kernel that supports pidfds (5.3 or later).
 
 ```bash
 docker run --rm --pull=never --network none --read-only --user 65534:65534 -i python:3.12-bookworm python -IB - < benchmarks/job-boundaries/terminal.py
 ```
 
-Expect three Linux tests. The bridge holds the PTY master while two successive local socket connections send dimensions. The same foreground PID reports 32 rows by 110 columns, then 40 by 132. The bridge ignores a stale resize, a duplicate sequence and an interrupt from the old connection. The new connection sends Ctrl+C with terminal signals enabled. In a separate test the supervisor handles a group termination signal at timeout, observes its separate-session child's CPU clock advance, and reaps the child. This demonstrates local process semantics only. It does not test a hosted kill path or prove delivery through a browser terminal.
+Expect four Linux tests. The bridge holds the PTY master while two successive local socket connections send dimensions. The same foreground PID reports 32 rows by 110 columns, then 40 by 132. The bridge ignores a stale resize, a duplicate sequence and an interrupt from the old connection. The new connection sends Ctrl+C with terminal signals enabled. In a separate test the supervisor handles a group termination signal at timeout, observes its separate-session child's CPU clock advance, and reaps the child. This demonstrates local process semantics only. It does not test a hosted kill path or prove delivery through a browser terminal.
+
+The late cleanup test keeps a Linux process descriptor open across exit and starts a retry. A liveness check on the old descriptor reports that the process is gone while the retry is alive. The test does not force PID reuse. The descriptor belongs to the local supervisor.
 
 The raw-mode test sends ordinary input and Ctrl+C through the current connection. A delayed keystroke and interrupt from the old connection must be refused. The foreground program reads exactly `x` and byte 3. It exits with a different code if it receives SIGINT. Contrast this with the signal-enabled test above.
 
@@ -46,9 +48,11 @@ The offline test page uses 8 by 16 pixel cells and captures a resize to 1056 by 
 python3 benchmarks/job-boundaries/logs.py
 ```
 
+Run on macOS or Linux. First a nonblocking write to an undrained local pipe reports that it would block. Draining the pipe restores progress. Pipe capacity here depends on the OS.
+
 A synthetic producer waits for the viewer to checkpoint 65,537 stdout bytes and 73,729 stderr bytes. The viewer closes both files. Two collectors keep draining the pipes to bounded files until the producer exits.
 
-Reopen the saved files using the attempt ID, stream name, byte offset and prefix digest. Expect 4,194,304 verified bytes per stream. A wrong checkpoint or one missing byte fails the check. This example keeps the collectors and their files alive. It cannot recover bytes they never read.
+Reopen the saved files using the attempt ID, stream name, byte offset and prefix digest. Expect 4,194,304 verified bytes per stream. Each collector stores a digest of the complete stream separately. After log rotation, the same name, length and prefix can hide a changed final byte. Both streams must reject this case, a wrong checkpoint and a missing byte. This example keeps the collectors and their files alive. It cannot recover bytes they never read.
 
 ## Can I retain a signed report and fork SQLite safely?
 
