@@ -54,6 +54,28 @@ def run_ssl(*args, check=True, data=None):
     return subprocess.run(["openssl", *args], check=check, input=data, capture_output=True, timeout=20)
 
 
+def revision(connection):
+    return connection.execute("SELECT n FROM t").fetchone()[0]
+
+
+def copy_revision(reader, target, expected, progress=None):
+    # One publisher. The private directory and the new path share a filesystem.
+    if not reader.in_transaction or revision(reader) != expected:
+        raise ValueError("requested revision unavailable")
+    if target.exists():
+        raise FileExistsError(target)
+    with TemporaryDirectory(dir=target.parent) as staging:
+        partial = Path(staging) / "partial.db"
+        with closing(sqlite3.connect(partial)) as dest:
+            reader.backup(dest, pages=1, progress=progress)
+        with closing(sqlite3.connect(partial)) as check:
+            if check.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise ValueError("bad copy")
+            if revision(check) != expected:
+                raise ValueError("wrong revision")
+        partial.rename(target)
+
+
 class Results(unittest.TestCase):
     def test_publish(self):
         with TemporaryDirectory() as d:
@@ -167,6 +189,50 @@ class Results(unittest.TestCase):
             self.assertIsNone(download("blue", "sam", "test-42", deadline))
             report.write_bytes(payload.replace(b'"valid": 300', b'"valid": 299'))
             self.assertIsNone(download("blue", "sam", "test-42", day_one))
+
+    def test_interrupted_backup(self):
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            source, published = root / "main.db", root / "revision-1.db"
+            with closing(sqlite3.connect(source)) as writer, closing(sqlite3.connect(source)) as reader:
+                self.assertEqual(writer.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+                writer.executescript("""
+                    CREATE TABLE t(n INTEGER);
+                    INSERT INTO t VALUES (1);
+                    CREATE TABLE payload(data BLOB);
+                    INSERT INTO payload VALUES (zeroblob(262144));
+                """)
+                reader.execute("BEGIN")
+                self.assertEqual(revision(reader), 1)  # Pin the WAL snapshot.
+
+                def interrupt(status, remaining, total):
+                    self.assertTrue(0 < remaining < total)
+                    self.assertFalse(published.exists())
+                    writer.execute("UPDATE t SET n=2")
+                    writer.commit()
+                    raise InterruptedError("stopped after one page")
+
+                with self.assertRaises(InterruptedError):
+                    copy_revision(reader, published, 1, interrupt)
+                self.assertFalse(published.exists())
+                self.assertFalse(any(root.glob("*/partial.db")))
+                self.assertEqual((revision(reader), revision(writer)), (1, 2))
+                copy_revision(reader, published, 1)
+                reader.rollback()
+                with closing(sqlite3.connect(published)) as branch:
+                    self.assertEqual(revision(branch), 1)
+                    branch.execute("UPDATE t SET n=3")
+                    branch.commit()
+                self.assertEqual(revision(writer), 2)
+
+                # A new connection cannot recreate revision 1 from the current file.
+                with closing(sqlite3.connect(source)) as fresh:
+                    fresh.execute("BEGIN")
+                    lost = root / "lost.db"
+                    with self.assertRaisesRegex(ValueError, "unavailable"):
+                        copy_revision(fresh, lost, 1)
+                    self.assertFalse(lost.exists())
+                print("partial withheld, retry 1, original 2, branch 3, stale retry refused")
 
     def test_sqlite(self):
         with TemporaryDirectory() as d:

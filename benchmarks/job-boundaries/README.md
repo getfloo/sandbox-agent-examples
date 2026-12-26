@@ -42,11 +42,19 @@ Use Python 3.12 and OpenSSL 3 or later on macOS or Linux.
 python3 benchmarks/job-boundaries/results.py
 ```
 
-Expect four tests. A missing or corrupt final file leaves the prior manifest current. The first test has one publisher on a local filesystem. In the concurrent test, three publishers validate immutable sets of 300 files. The controller keeps its pointer in SQLite. One of two replacement callbacks commits. The superseded attempt and a replay cannot advance it. Readers verify all 300 digests in both the old and new sets.
+Expect five tests. A missing or corrupt final file leaves the prior manifest current. The first test has one publisher on a local filesystem. In the concurrent test, three publishers validate immutable sets of 300 files. The controller keeps its pointer in SQLite. One of two replacement callbacks commits. The superseded attempt and a replay cannot advance it. Readers verify all 300 digests in both the old and new sets.
 
 The controller retains a signed report after the job directory disappears. On simulated day one the app removes one reader. Another still gets the signed bytes. A different project, the wrong job, a changed count and a request at the 30-day boundary all fail. The app models access, without timed deletion or a hosted storage service.
 
 A SQLite backup excludes a concurrent uncommitted edit. Independent writes leave the original at 2 and its copy at 3.
+
+For the two SQLite checks alone, run:
+
+```bash
+python3 benchmarks/job-boundaries/results.py Results.test_sqlite Results.test_interrupted_backup
+```
+
+The second backup stops after one page as a writer commits revision 2. A retained read transaction still sees revision 1. The controller discards the partial copy, starts a new backup, checks integrity and revision, then renames the closed file to a fresh path. A new connection refuses to substitute revision 2 for 1. This uses one publisher on one local filesystem. It does not recover a lost database connection.
 
 ## Can I fetch only one failed case from a batch?
 
@@ -78,7 +86,11 @@ On macOS or Linux with Python 3.12 or later:
 python3 benchmarks/job-boundaries/schedule.py
 ```
 
-Two separate tests exercise an application queue and a local datagram socket pair. With both slots busy, an urgent fix waits for a release, then starts before 500 queued jobs. Two processes exchange five numbered messages. The responder waits at least 300 ms for each reply it sends and skips replies 2 and 4. It does not modify a network interface or measure packet loss.
+Four tests cover an application queue and a local datagram socket pair. With both slots busy, an urgent fix waits for a release, then starts before 500 queued jobs.
+
+Under 20 consecutive slot releases with a new fix at each release, strict priority starts 20 fixes and zero nightly jobs. A limit of three consecutive fixes starts 15 fixes and five nightly jobs, in order within each queue. Slot 2 stays occupied throughout. Empty queues never hold up the other class. These are admission counts from a local policy. There is no provider scheduling or latency measurement.
+
+Separately, two processes exchange five numbered messages. The responder waits at least 300 ms for each reply it sends and skips replies 2 and 4. It does not modify a network interface or measure packet loss.
 
 Agent prompt: Explain which state the controller must preserve, what a fresh process can read and which assertions need a real hosted run.
 
