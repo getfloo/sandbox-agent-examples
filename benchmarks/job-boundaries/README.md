@@ -42,7 +42,23 @@ Use Python 3.12 and OpenSSL 3 or later on macOS or Linux.
 python3 benchmarks/job-boundaries/results.py
 ```
 
-Three tests use disposable local files. A missing or corrupt last result leaves the prior manifest current. A trusted controller signs a report with an ephemeral key and rejects a changed report or an expired access window. Day 30 is a simulated time boundary, not a deletion event. A SQLite backup excludes a concurrent uncommitted edit. Independent writes leave the original at 2 and its copy at 3. The manifest switch assumes one publisher and immutable completed attempts.
+Expect four tests. A missing or corrupt final file leaves the prior manifest current. The first test has one publisher on a local filesystem. In the concurrent test, three publishers validate immutable sets of 300 files. The controller keeps its pointer in SQLite. One of two replacement callbacks commits. The superseded attempt and a replay cannot advance it. Readers verify all 300 digests in both the old and new sets.
+
+The controller retains a signed report after the job directory disappears. On simulated day one the app removes one reader. Another still gets the signed bytes. A different project, the wrong job, a changed count and a request at the 30-day boundary all fail. The app models access, without timed deletion or a hosted storage service.
+
+A SQLite backup excludes a concurrent uncommitted edit. Independent writes leave the original at 2 and its copy at 3.
+
+## Can I fetch only one failed case from a batch?
+
+Use uv. Setup can download Python and the pinned Floo SDK.
+
+```bash
+uv run --no-project --python 3.12 benchmarks/job-boundaries/inspect_case.py
+```
+
+Expect three tests. The app already has a trusted index of 300 small files. For case 271, the [Python client check](inspect_case.py) opens the recorded session and requests one file. It rejects a stale attempt and an arbitrary path before contacting the transport. A same-length edit from FAIL to PASS and a short reply both fail verification. The fake transport records SDK operations only. Measure VM attachment on your deployment separately.
+
+Agent prompt: Retrieve case 271 using the trusted index. Show which requests the client made and why the changed result must be withheld.
 
 ## Can a Rust cache reuse work without mixing owners?
 
