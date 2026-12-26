@@ -12,7 +12,7 @@ Run the [Jupyter replay](../kernel-replay/) with `WAIT_FIVE_MINUTES=1` to compar
 uv run --no-project --python 3.12 --with floo-sandbox==0.7.0 python -I benchmarks/job-boundaries/client.py
 ```
 
-A mock transport checks ports 3000 and 8000. Six local application decisions cover a guest, reader and admin. The client queues an interrupt byte, drains stdin and sends a 32 by 110 resize to a fake process. No listener, browser or user authentication is involved.
+A mock transport checks ports 3000 and 8000. Six local application decisions cover a guest, reader and admin. The client drains an interrupt byte and sends two live resizes to a fake process. It skips a resize after exit and rejects resizing a command without a terminal. No listener, browser or user authentication is involved.
 
 ## Does a terminal receive Ctrl+C and does group termination reach every process?
 
@@ -22,7 +22,7 @@ With Docker and a local Python 3.12 bookworm image:
 docker run --rm --pull=never --network none --read-only --user 65534:65534 -i python:3.12-bookworm python -IB - < benchmarks/job-boundaries/terminal.py
 ```
 
-Expect two Linux tests. The PTY foreground receives a resize and interrupt. In a separate test the supervisor handles a group termination signal at timeout, observes its separate-session child's CPU clock advance, and reaps the child. This demonstrates local process semantics only. It does not test a hosted kill path or prove delivery through a browser terminal.
+Expect two Linux tests. The bridge holds the PTY master while two successive local socket connections send dimensions. The same foreground PID reports 32 rows by 110 columns, then 40 by 132. The bridge ignores a stale resize, a duplicate sequence and an interrupt from the old connection. The new connection sends Ctrl+C with terminal signals enabled. In a separate test the supervisor handles a group termination signal at timeout, observes its separate-session child's CPU clock advance, and reaps the child. This demonstrates local process semantics only. It does not test a hosted kill path or prove delivery through a browser terminal.
 
 ## What if the log viewer stops reading?
 
@@ -30,7 +30,9 @@ Expect two Linux tests. The PTY foreground receives a resize and interrupt. In a
 python3 benchmarks/job-boundaries/logs.py
 ```
 
-Two collectors write bounded files while a synthetic producer writes 4 MiB per stream. The viewer waits until exit. Both digests must match and losing one byte must fail. The producer is local and the collectors keep reading.
+A synthetic producer waits for the viewer to checkpoint 65,537 stdout bytes and 73,729 stderr bytes. The viewer closes both files. Two collectors keep draining the pipes to bounded files until the producer exits.
+
+Reopen the saved files using the attempt ID, stream name, byte offset and prefix digest. Expect 4,194,304 verified bytes per stream. A wrong checkpoint or one missing byte fails the check. This example keeps the collectors and their files alive. It cannot recover bytes they never read.
 
 ## Can I retain a signed report and fork SQLite safely?
 

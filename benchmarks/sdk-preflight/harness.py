@@ -11,7 +11,7 @@ import tempfile
 from importlib.metadata import version
 from unittest.mock import patch
 
-from floo_sandbox import App, Sandbox, carrier, wire
+from floo_sandbox import App, Sandbox, carrier, exception, wire
 
 PATH = "/work/test_total.py"
 BEFORE = "total = 9 - 3\nassert total == 12\nprint(total)\n"
@@ -34,7 +34,16 @@ def repair(saved_id):
         raise ValueError("finished")
     if sb.filesystem.read_text(PATH) != BEFORE:
         raise ValueError("source changed")
-    sb.filesystem.write_text(AFTER, PATH)
+    try:
+        sb.filesystem.write_text(AFTER, PATH)
+    except exception.ConnectionError:
+        # An ambiguous write is not a reason to send the same edit again.
+        sb = Sandbox.from_id(saved_id, client=client())
+        if sb.poll() is not None:
+            raise ValueError("finished")
+        current = sb.filesystem.read_text(PATH)
+        if current != AFTER:
+            raise ValueError("not saved" if current == BEFORE else "conflict")
     p = sb.exec("python3", PATH, timeout=10)
     output = p.stdout.read().strip()
     check((p.wait(), output) == (0, "12"), "wrong result")
@@ -69,7 +78,13 @@ class Transport:
             check(fields["path"] == PATH, "wrong path")
             if name == "write":
                 check(data in (BEFORE.encode(), AFTER.encode()), "unexpected program")
+                if data == AFTER.encode() and self.case == "not saved":
+                    raise exception.ConnectionError("connection ended before save")
                 self.source.write_bytes(data)
+                if data == AFTER.encode() and self.case in ("lost reply", "conflict"):
+                    if self.case == "conflict":
+                        self.source.write_text("newer edit")
+                    raise exception.ConnectionError("connection ended after save")
                 return {}, b""
             data = self.source.read_bytes()
             return {"whole": len(data)}, data
@@ -96,10 +111,12 @@ def resume(root, case):
         try:
             result = repair((root / "id").read_text())
         except ValueError as error:
-            check(case != "pass" and str(error) == case, "unexpected refusal")
+            check(case not in ("pass", "lost reply") and str(error) == case, "unexpected refusal")
         else:
-            check(case == "pass" and result == "12", "unexpected success")
-    tail = {"pass": ["read", "write", "run"], "finished": [], "source changed": ["read"]}
+            check(case in ("pass", "lost reply") and result == "12", "unexpected success")
+    recheck = ["read", "write", "session", "wait", "read"]
+    tail = {"pass": ["read", "write", "run"], "finished": [], "source changed": ["read"],
+            "lost reply": recheck + ["run"], "conflict": recheck, "not saved": recheck}
     check(server.calls == ["session", "wait"] + tail[case], server.calls)
 
 
@@ -123,7 +140,8 @@ def run(root, case):
                 if child.is_alive():
                     child.terminate()
                     child.join(timeout=5)
-            expected = {"pass": AFTER, "source changed": "newer edit", "finished": BEFORE}
+            expected = {"pass": AFTER, "source changed": "newer edit", "finished": BEFORE,
+                        "lost reply": AFTER, "conflict": "newer edit", "not saved": BEFORE}
             check(server.source.read_text() == expected[case], "unexpected saved bytes")
         finally:
             owned.terminate()
@@ -133,9 +151,10 @@ def run(root, case):
 if __name__ == "__main__":
     check(version("floo-sandbox") == "0.7.0", "use the pinned SDK")
     with patch("socket.socket.connect", side_effect=AssertionError("network disabled")):
-        for scenario in ("pass", "source changed", "finished"):
+        for scenario in ("pass", "source changed", "finished", "lost reply", "not saved", "conflict"):
             with tempfile.TemporaryDirectory() as tmp:
                 run(Path(tmp), scenario)
     print("exit 1 -> reconnect -> exit 0, total 12")
     print("new interpreter, saved file verified, one owner cleanup per case")
     print("changed source and finished workspace refused, no replacement created")
+    print("lost reply: one readback, no duplicate edit, only matching repair tested")
