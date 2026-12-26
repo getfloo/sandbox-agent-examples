@@ -67,6 +67,6 @@ In a hosted application, stop the writer, [commit its volume](https://getfloo.co
 uv run --no-project --python 3.12 benchmarks/export-stream/placement.py
 ```
 
-[Check the client](placement.py) before supplying any data. Expect three refused create options and no region parameter on the filesystem snapshot, memory snapshot or memory restore methods. A separate application test refuses seven incomplete or mismatched inventories before reading any input. One synthetic inventory passes. Its labels describe no live region. The caller must establish the inventory and permitted destinations from authoritative records.
+[Check the client](placement.py) before supplying any data. Expect three refused create options and no region parameter on the filesystem snapshot, memory snapshot or memory restore methods. A separate application test refuses seven incomplete or mismatched inventories before reading any input. One synthetic inventory passes. Before restore, the app compares the checkpoint ID and checks both inventories again. Five changed or incomplete cases fail before a read. One synthetic match succeeds. Its labels describe no live region. The caller must establish the inventory and permitted destinations from authoritative records.
 
 Agent prompt: Explain why a streamed download still needs integrity checks and why the location of the finished file cannot prove the location of a temporary disk.

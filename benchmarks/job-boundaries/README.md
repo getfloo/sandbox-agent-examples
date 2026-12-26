@@ -94,6 +94,34 @@ Separately, two processes exchange five numbered messages. The responder waits a
 
 Agent prompt: Explain which state the controller must preserve, what a fresh process can read and which assertions need a real hosted run.
 
+## Can I replay a mobile sync failure without booting a device?
+
+From the repository root on macOS or Linux with Python 3.12 and uv:
+
+```bash
+python3 benchmarks/job-boundaries/schedule.py Jobs.test_delay
+python3 benchmarks/job-boundaries/mobile_sync.py
+uv run --no-project --python 3.12 benchmarks/job-boundaries/mobile_client.py
+```
+
+Expect five tests in three programs. The first delays replies and skips two. The [sync responder](mobile_sync.py) applies +7 and holds the reply beyond the client's 300 ms timeout. A retry with the same edit ID returns 7 without repeating the write. The next edit adds 4. A late 7 cannot replace 11. Reusing the first ID for +99 fails. A second test refuses the wrong operation or attempt while a request is pending.
+
+This fixture uses a local socket pair, one synthetic account and receipts in one process. For real clients, store the operation and receipt durably with the change, scope IDs by account and verify the request payload. The example controls reply order without simulating transport packet loss.
+
+The [Python client](mobile_client.py) requests blocked networking, stages the same program and asks for termination after either exit status or a failed file write. The transport is simulated. No device or hosted execution is involved.
+
+Agent prompt: Explain why an edit ID survives a retry while the request attempt changes. Identify the two writes that should count.
+
+## Did the Android test run at all?
+
+```bash
+python3 benchmarks/job-boundaries/android_result.py
+```
+
+Expect four [synthetic checks](android_result.py). A trusted runner records the run ID, emulator serial, acceleration check, boot state, install result, command exit, one JUnit test and a run-specific completion marker. An unavailable device or failed install cannot count as an assertion failure. Stale captures, missing results, wrong tests and skips cannot pass. The example assumes one known test and one runner-defined marker. It never starts Android or tests acceleration.
+
+Agent prompt: Which evidence distinguishes an installation failure from an assertion failure? Identify a stale log that must never be used to pass a test.
+
 ## Does closing stdout stop a test?
 
 ```bash
